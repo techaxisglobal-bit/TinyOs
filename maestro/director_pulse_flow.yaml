@@ -1,0 +1,9 @@
+appId: com.tinyos.app
+---
+- launchApp
+- tapOn: "Director · Claire Bennett"
+- assertVisible: "Center Pulse"
+- assertVisible: "Saplings is over ratio!"
+- tapOn: "+1 Staff"
+- assertNotVisible: "Saplings is over ratio!"
+

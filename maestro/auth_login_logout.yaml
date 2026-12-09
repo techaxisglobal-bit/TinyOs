@@ -1,0 +1,25 @@
+appId: com.tinyos.app
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "welcome-sign-in-btn"
+- assertVisible: "Sign In"
+- tapOn:
+    id: "signin-email-input"
+- inputText: "admin@demo.tinyos"
+- tapOn:
+    id: "signin-password-input"
+- inputText: "TinyOsDemo123!"
+- tapOn:
+    id: "signin-submit-btn"
+- assertVisible: "Center Pulse"
+- tapOn:
+    accessibilityLabel: "Open settings"
+- tapOn:
+    id: "settings-signout-btn"
+- assertVisible: "You've been signed out"
+- tapOn:
+    id: "signedout-signin-btn"
+- assertVisible: "Sign In"
+

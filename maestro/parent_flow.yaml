@@ -1,0 +1,14 @@
+appId: com.tinyos.app
+---
+- launchApp
+- assertVisible: "TinyOs"
+- tapOn: "Parent · Maya Lin"
+- assertVisible: "Today’s Living Timeline"
+- tapOn: "Acknowledge Incident"
+- assertVisible: "Acknowledged"
+- tapOn: "Billing"
+- assertVisible: "Current Balance"
+- tapOn: "Pay with Card"
+- assertVisible: "Payment Confirmed"
+- tapOn: "Done"
+

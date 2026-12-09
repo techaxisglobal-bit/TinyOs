@@ -1,56 +1,83 @@
-# Welcome to your Expo app 👋
+# TinyOs — Liquid Glass Childcare Management Platform
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+TinyOs is an all-in-one, multi-tenant Expo / React Native mobile application for daycares, preschools, and after-school programs, serving **Parents/Guardians**, **Teachers/Staff**, and **Directors/Admins** in a single role-adaptive app.
 
-## Get started
+## Tech Stack
+- **Mobile:** Expo SDK 58, React Native, TypeScript (strict mode), Expo Router
+- **Liquid Glass UI:** `@shopify/react-native-skia` (Aurora mesh shader & Android frosted backdrop fallback), `expo-blur`, `react-native-reanimated` 4, `react-native-gesture-handler`, `expo-haptics`, `Bricolage Grotesque`
+- **State & Offline Sync:** Zustand, TanStack Query + MMKV persister, MMKV offline mutation queue with idempotency keys & conflict resolution
+- **Backend & Payments:** Supabase (Postgres + strict `organization_id` RLS, Auth, Private Storage signed URLs, Realtime), Deno Edge Functions (`stripe-payment-sheet`, `stripe-webhook`, `billing-cron`, `send-notification`, `invite-redeem`, `privacy-export-delete`)
+- **Forms & i18n:** React Hook Form + Zod, `i18next` (`en` / `es`)
 
-1. Install dependencies
+---
 
+## Setup & Environment Variables
+
+1. Install dependencies:
    ```bash
    npm install
    ```
 
-2. Start the app
-
+2. Copy `.env.example` to `.env` and fill in your credentials:
    ```bash
-   npx expo start
+   cp .env.example .env
    ```
 
-In the output, you'll find options to open the app in a
+   **Client variables (`.env`):**
+   - `EXPO_PUBLIC_SUPABASE_URL` — Your Supabase project URL
+   - `EXPO_PUBLIC_SUPABASE_ANON_KEY` — Your Supabase anon/public key
+   - `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY` — Stripe Connect publishable test key (`pk_test_...`)
+   - `EXPO_PUBLIC_ENABLE_DEMO_FALLBACK` — Keep `true` to allow instant offline/demo role exploration
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+   **Edge Function secrets (set via Supabase CLI, never put in `.env`):**
+   ```bash
+   supabase secrets set \
+     SUPABASE_SERVICE_ROLE_KEY=... \
+     STRIPE_SECRET_KEY=sk_test_... \
+     STRIPE_WEBHOOK_SECRET=whsec_... \
+     RESEND_API_KEY=re_... \
+     TWILIO_ACCOUNT_SID=... \
+     TWILIO_AUTH_TOKEN=... \
+     TWILIO_FROM_NUMBER=+1...
+   ```
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+---
 
-## Get a fresh project
+## Supabase Database, RLS & Seed Data
 
-When you're ready, run:
-
+Apply ordered migrations and realistic demo seed (1 center, 3 rooms, 12 children, staff, invoices, ledger, messages):
 ```bash
-npm run reset-project
+supabase db reset
+# or push to hosted project:
+supabase db push
+```
+Deploy Edge Functions:
+```bash
+supabase functions deploy stripe-payment-sheet stripe-webhook billing-cron send-notification invite-redeem privacy-export-delete
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+---
 
-### Other setup steps
+## Running on iOS and Android
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+### Development Builds (Recommended for Skia, MMKV, Stripe, Biometrics & Push)
+```bash
+# Android (emulator or USB device)
+npx expo run:android
 
-## Learn more
+# iOS (requires macOS + Xcode)
+npx expo run:ios
+```
 
-To learn more about developing your project with Expo, look at the following resources:
+### Start Metro Dev Server / Expo Go / Web
+```bash
+npx expo start
+```
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+### Verification Commands
+```bash
+npm run typecheck   # tsc --noEmit
+npm run lint        # expo lint
+npm test            # Jest + React Native Testing Library
+```
+E2E Maestro flows live in `maestro/*.yaml` (`maestro test maestro/`).

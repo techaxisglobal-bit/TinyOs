@@ -1,0 +1,13 @@
+appId: com.tinyos.app
+---
+- launchApp:
+    clearState: true
+- tapOn: "I'm a parent"
+- tapOn:
+    id: "invite-code-input"
+- inputText: "EXP123"
+- tapOn:
+    id: "invite-lookup-btn"
+- assertVisible: "This invite needs a refresh"
+- assertVisible: "Ask your center for a new invite"
+

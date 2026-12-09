@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "tinyos",
+    "name": "TinyOs",
     "slug": "tinyos",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -8,9 +8,12 @@
     "scheme": "tinyos",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "bundleIdentifier": "com.tinyos.app",
+      "usesAppleSignIn": true,
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "package": "com.tinyos.app",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -20,7 +23,7 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "output": "server",
+      "output": "static",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
@@ -28,9 +31,43 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#FF8C7A",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
+        }
+      ],
+      "expo-secure-store",
+      "expo-localization",
+      "expo-apple-authentication",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Allow TinyOs to unlock your family or classroom session with Face ID."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow TinyOs to scan pickup QR codes and capture classroom moments."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow TinyOs to attach classroom photos and videos to daily reports."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#FF7A6B"
+        }
+      ],
+      [
+        "@stripe/stripe-react-native",
+        {
+          "merchantIdentifier": "merchant.com.tinyos.app",
+          "enableGooglePay": true
         }
       ]
     ],

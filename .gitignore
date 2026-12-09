@@ -31,7 +31,11 @@ yarn-error.*
 *.pem
 
 # local env files
+.env
 .env*.local
+
+# build artifacts / APK binaries (exceed GitHub 100MB limit)
+*.apk
 
 # typescript
 *.tsbuildinfo

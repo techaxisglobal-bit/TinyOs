@@ -1,0 +1,35 @@
+appId: com.tinyos.app
+---
+- launchApp:
+    clearState: true
+- assertVisible: "TinyOs"
+- tapOn: "I run a center"
+- assertVisible: "Start your center"
+- tapOn:
+    id: "admin-fullname-input"
+- inputText: "Claire Bennett"
+- tapOn:
+    id: "admin-email-input"
+- inputText: "claire@oakcare.org"
+- tapOn:
+    id: "admin-password-input"
+- inputText: "OakTree#2026"
+- tapOn:
+    id: "admin-center-input"
+- inputText: "Oak Tree Learning"
+- tapOn:
+    id: "admin-terms-switch"
+- tapOn:
+    id: "admin-signup-submit-btn"
+- assertVisible: "Set up your center"
+- assertVisible: "Step 1 of 3"
+- tapOn:
+    id: "wizard-next-1"
+- assertVisible: "Step 2 of 3"
+- tapOn:
+    id: "wizard-next-2"
+- assertVisible: "Step 3 of 3"
+- tapOn:
+    id: "wizard-skip-btn"
+- assertVisible: "Center Pulse"
+

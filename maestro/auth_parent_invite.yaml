@@ -1,0 +1,28 @@
+appId: com.tinyos.app
+---
+- launchApp:
+    clearState: true
+- tapOn: "I'm a parent"
+- assertVisible: "Join your center"
+- tapOn:
+    id: "invite-code-input"
+- inputText: "SB7K2P"
+- tapOn:
+    id: "invite-lookup-btn"
+- assertVisible: "Sunnybrook Early Learning"
+- tapOn:
+    id: "invite-fullname-input"
+- inputText: "Maya Lin"
+- tapOn:
+    id: "invite-email-input"
+- inputText: "maya@family.demo"
+- tapOn:
+    id: "invite-password-input"
+- inputText: "Parent#2026"
+- tapOn:
+    id: "invite-child-confirm-input"
+- inputText: "Milo"
+- tapOn:
+    id: "invite-join-submit-btn"
+- assertVisible: "Today’s Living Timeline"
+

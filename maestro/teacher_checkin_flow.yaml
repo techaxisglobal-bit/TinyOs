@@ -1,0 +1,12 @@
+appId: com.tinyos.app
+---
+- launchApp
+- tapOn: "Teacher · Elena Morales"
+- assertVisible: "Seedlings"
+- longPressOn: "Theo B."
+- assertVisible: "Present"
+- tapOn: "Log"
+- tapOn: "Select All"
+- tapOn: "Save"
+- assertVisible: "Logged for"
+

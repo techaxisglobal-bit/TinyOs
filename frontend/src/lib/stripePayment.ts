@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 
+import { getStripeModule } from '@/lib/stripeNative';
 import type { PaymentMethod } from '@/lib/types/domain';
 
 export interface StripeSheetParams {
@@ -9,31 +10,16 @@ export interface StripeSheetParams {
   publishableKey?: string;
 }
 
-type StripeNativeModule = {
-  initPaymentSheet: (params: Record<string, unknown>) => Promise<{ error?: { code?: string; message?: string } }>;
-  presentPaymentSheet: () => Promise<{ error?: { code?: string; message?: string } }>;
-};
-
-function getStripeModule(): StripeNativeModule | null {
-  if (Platform.OS === 'web') return null;
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const mod = require('@stripe/stripe-react-native');
-    if (typeof mod.initPaymentSheet === 'function' && typeof mod.presentPaymentSheet === 'function') {
-      return mod as StripeNativeModule;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-export const isStripeNativeAvailable = Boolean(getStripeModule());
+export const isStripeNativeAvailable =
+  Platform.OS !== 'web' && Boolean(getStripeModule());
 
 export async function presentTuitionPaymentSheet(
   params: StripeSheetParams,
   method: PaymentMethod
 ): Promise<{ status: 'paid' | 'canceled' | 'unavailable' | 'error'; message?: string }> {
+  if (Platform.OS === 'web') {
+    return { status: 'unavailable' };
+  }
   const stripe = getStripeModule();
   if (!stripe) {
     return { status: 'unavailable' };

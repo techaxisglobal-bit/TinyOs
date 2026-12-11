@@ -47,6 +47,7 @@ import { ALL_PROTECTED_SEGMENTS, canAccessRoute } from '@/lib/auth/rbac';
 import '@/lib/i18n';
 import '@/lib/notifications';
 import { mmkvPersister, queryClient } from '@/lib/queryClient';
+import { getStripeProviderComponent } from '@/lib/stripeNative';
 import { useAppStore } from '@/stores/appStore';
 import { useAuthStore } from '@/stores/authStore';
 
@@ -66,20 +67,6 @@ const initialIsDark =
 SystemUI.setBackgroundColorAsync(
   initialIsDark ? DarkColors.background : LightColors.background
 ).catch(() => { });
-
-function getStripeProviderComponent(): React.ComponentType<{
-  publishableKey: string;
-  merchantIdentifier?: string;
-  urlScheme?: string;
-  children: React.ReactElement | React.ReactElement[];
-}> | null {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    return require('@stripe/stripe-react-native').StripeProvider ?? null;
-  } catch {
-    return null;
-  }
-}
 
 const StripeProviderComponent = getStripeProviderComponent();
 

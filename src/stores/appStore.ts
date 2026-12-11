@@ -31,7 +31,7 @@ import {
   DEMO_STAFF,
   DEMO_USERS,
 } from '@/lib/demoSeed';
-import i18n from '@/lib/i18n';
+import '@/lib/i18n';
 import {
   enqueueOfflineMutation,
   flushOfflineQueue,
@@ -151,7 +151,6 @@ interface AppState {
   setLocked: (locked: boolean) => void;
   toggleBiometrics: (enabled: boolean) => void;
   signConsent: () => void;
-  setLocale: (locale: 'en' | 'es') => void;
   setThemePreference: (pref: ThemePreference) => void;
   setReducedBlur: (enabled: boolean) => void;
   setOnline: (online: boolean) => void;
@@ -276,7 +275,6 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   signInDemo: (role) => {
     const user = { ...DEMO_USERS[role] };
-    i18n.changeLanguage(user.locale);
     if (!isSupabaseConfigured) {
       get().hydrateDemoData();
     }
@@ -372,13 +370,6 @@ export const useAppStore = create<AppState>((set, get) => ({
         ? { ...state.currentUser, consentSignedAt: new Date().toISOString() }
         : null,
     })),
-
-  setLocale: (locale) => {
-    i18n.changeLanguage(locale);
-    set((state) => ({
-      currentUser: state.currentUser ? { ...state.currentUser, locale } : null,
-    }));
-  },
 
   setThemePreference: (pref) => {
     appStorage.set('TINYOS_THEME', pref);

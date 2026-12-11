@@ -1,5 +1,6 @@
 import 'react-native-gesture-handler/jestSetup';
 
+import '@/lib/i18n';
 import { queryClient } from '@/lib/queryClient';
 
 afterEach(() => {

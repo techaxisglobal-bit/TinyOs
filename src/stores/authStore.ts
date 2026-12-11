@@ -3,7 +3,6 @@ import { create } from 'zustand';
 import { authService } from '@/lib/auth/authService';
 import { mapAuthError, normalizeInviteCode } from '@/lib/auth/validation';
 import { DEMO_CHILDREN, DEMO_CLASSROOMS, DEMO_ORG, DEMO_SITES, DEMO_USERS } from '@/lib/demoSeed';
-import i18n from '@/lib/i18n';
 import { queryClient } from '@/lib/queryClient';
 import { appStorage, clearSessionStorage } from '@/lib/storage';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
@@ -193,8 +192,6 @@ function syncUserToAppStore(user: AppUser, membership: Membership) {
     autoLockMinutes,
     hasKioskPin,
   };
-
-  i18n.changeLanguage(syncedUser.locale);
 
   useAppStore.setState((state) => ({
     currentUser: syncedUser,
@@ -610,7 +607,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           centerName: input.centerName,
           country: input.country,
           timezone: input.timezone,
-          locale: i18n.language === 'es' ? 'es' : 'en',
+          locale: 'en',
         });
 
         const orgId = created?.organization?.id ?? DEMO_ORG.id;
@@ -673,7 +670,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             centerName: wizard.centerName,
             country: wizard.country,
             timezone: wizard.timezone,
-            locale: i18n.language === 'es' ? 'es' : 'en',
+            locale: 'en',
             firstClassroom: {
               name: input.classroomName,
               ageGroup: input.ageGroup,

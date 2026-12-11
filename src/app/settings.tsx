@@ -1,7 +1,6 @@
 import { router, type Href } from 'expo-router';
 import {
   BellRing,
-  Globe,
   KeyRound,
   Lock,
   LogOut,
@@ -32,7 +31,6 @@ import {
 import { authService } from '@/lib/auth/authService';
 import { routeForRole, safeBack } from '@/lib/auth/navigation';
 import { haptics } from '@/lib/haptics';
-import i18n from '@/lib/i18n';
 import { getCachedExpoPushToken, registerForPushNotificationsAsync, sendTestNotificationAsync } from '@/lib/notifications';
 import { useAppStore, type ThemePreference } from '@/stores/appStore';
 import { useAuthStore } from '@/stores/authStore';
@@ -47,7 +45,6 @@ export default function SettingsModal() {
   const setThemePreference = useAppStore((s) => s.setThemePreference);
   const reducedBlur = useAppStore((s) => s.reducedBlur);
   const setReducedBlur = useAppStore((s) => s.setReducedBlur);
-  const setLocale = useAppStore((s) => s.setLocale);
   const toggleBiometrics = useAppStore((s) => s.toggleBiometrics);
   const offlineQueue = useAppStore((s) => s.offlineQueue);
   const syncOfflineQueue = useAppStore((s) => s.syncOfflineQueue);
@@ -64,8 +61,6 @@ export default function SettingsModal() {
   const [gateUnlocked, setGateUnlocked] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
   const gateRef = useRef<GlassInputHandle>(null);
-
-  const currentLang = i18n.language === 'es' ? 'es' : 'en';
 
   const verifyParentalGate = () => {
     const clean = gateInput.trim();
@@ -205,24 +200,6 @@ export default function SettingsModal() {
                 Alert.alert(res.ok ? 'Test Alert Scheduled' : 'Notifications Disabled', res.message);
               }}
             />
-          </View>
-        </GlassCard>
-
-        {/* Language */}
-        <GlassCard style={styles.card}>
-          <View style={styles.row}>
-            <Globe size={18} color={colors.brandPrimaryText} />
-            <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>Language / Idioma</Text>
-          </View>
-          <View style={styles.pillRow}>
-            {(['en', 'es'] as const).map((lang) => (
-              <CloudChip
-                key={lang}
-                label={lang === 'en' ? t('common.english') : t('common.spanish')}
-                selected={currentLang === lang}
-                onPress={() => setLocale(lang)}
-              />
-            ))}
           </View>
         </GlassCard>
 

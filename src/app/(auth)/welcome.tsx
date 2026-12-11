@@ -1,9 +1,9 @@
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { ArrowRight, Baby, Building2, Globe, Sparkles, Users } from 'lucide-react-native';
+import { ArrowRight, Baby, Building2, Sparkles, Users } from 'lucide-react-native';
 import React, { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -26,7 +26,6 @@ import {
 } from '@/design-system';
 import { navigatePostAuth } from '@/lib/auth/navigation';
 import { haptics } from '@/lib/haptics';
-import i18n from '@/lib/i18n';
 import type { UserRole } from '@/lib/types/domain';
 import { useAuthStore } from '@/stores/authStore';
 
@@ -35,7 +34,6 @@ export default function WelcomeScreen() {
   const { t } = useTranslation();
   const { colors, isDark, reduceMotion } = useTheme();
   const signInDemoRole = useAuthStore((s) => s.signInDemoRole);
-  const currentLang = i18n.language === 'es' ? 'es' : 'en';
 
   const logoScale = useSharedValue(reduceMotion ? 1 : 0.88);
   const floatY = useSharedValue(0);
@@ -63,11 +61,6 @@ export default function WelcomeScreen() {
     haptics.success();
     signInDemoRole(role);
     navigatePostAuth(role);
-  };
-
-  const toggleLang = () => {
-    haptics.selection();
-    i18n.changeLanguage(currentLang === 'en' ? 'es' : 'en');
   };
 
   return (
@@ -103,21 +96,6 @@ export default function WelcomeScreen() {
             <TinyOsLogoMark size={38} />
             <Text style={[styles.brandText, { color: colors.textPrimary }]}>TinyOs</Text>
           </Animated.View>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Switch language"
-            onPress={toggleLang}
-            style={[
-              styles.langPill,
-              { backgroundColor: colors.cardBg, borderColor: colors.cardBorder },
-            ]}
-          >
-            <Globe size={15} color={colors.brandPrimaryText} strokeWidth={2} />
-            <Text style={[styles.langLabel, { color: colors.textPrimary }]}>
-              {currentLang === 'en' ? 'ES' : 'EN'}
-            </Text>
-          </Pressable>
         </View>
 
         <GlassCard elevated radius={Radii.cardLarge} style={styles.heroCard}>
@@ -267,23 +245,11 @@ const styles = StyleSheet.create({
   innerColumn: { width: '100%', maxWidth: 640, alignSelf: 'center', gap: 16 },
   topRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 10,
+    justifyContent: 'flex-start',
   },
   brandBadge: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   brandText: { fontFamily: FontFamilies.extrabold, fontSize: 22 },
-  langPill: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  langLabel: { fontFamily: FontFamilies.bold, fontSize: 13 },
   heroCard: { gap: 10 },
   heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 8 },
   heroTitle: { fontFamily: FontFamilies.bold, fontSize: 26, lineHeight: 34 },

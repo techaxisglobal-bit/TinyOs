@@ -1,4 +1,6 @@
-appId: com.tinyos.app
+appId: ${APP_ID}
+env:
+  APP_ID: "com.tinyos.app"
 ---
 - launchApp
 - tapOn: "Director · Claire Bennett"

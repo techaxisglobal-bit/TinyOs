@@ -3,7 +3,8 @@ import * as Crypto from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { clearSecureSessionTokens, isSupabaseConfigured, supabase } from '@/lib/supabase';
+import type { Membership, UserRole } from '@/lib/types/domain';
 
 /** Non-PII, token-free Auth API wrapper backed by Supabase Auth & Edge Functions. */
 export const authService = {
@@ -56,12 +57,25 @@ export const authService = {
       return { demo: true as const };
     }
     if (Platform.OS === 'ios') {
-      const credential = await AppleAuthentication.signInAsync({
-        requestedScopes: [
-          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
-          AppleAuthentication.AppleAuthenticationScope.EMAIL,
-        ],
-      });
+      let credential: AppleAuthentication.AppleAuthenticationCredential;
+      try {
+        credential = await AppleAuthentication.signInAsync({
+          requestedScopes: [
+            AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+            AppleAuthentication.AppleAuthenticationScope.EMAIL,
+          ],
+        });
+      } catch (err: unknown) {
+        if (
+          typeof err === 'object' &&
+          err !== null &&
+          'code' in err &&
+          (err as { code?: string }).code === 'ERR_REQUEST_CANCELED'
+        ) {
+          throw new Error('Apple sign-in was cancelled.');
+        }
+        throw err;
+      }
       if (!credential.identityToken) {
         throw new Error('Apple sign-in did not return an identity token');
       }
@@ -70,7 +84,23 @@ export const authService = {
         token: credential.identityToken,
       });
       if (error) throw error;
-      return { demo: false as const, session: data.session, user: data.user };
+
+      // Apple only sends fullName on the very first sign-in; persist it to Supabase user metadata.
+      const fullName = [credential.fullName?.givenName, credential.fullName?.familyName]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+      if (fullName) {
+        await supabase.auth.updateUser({ data: { full_name: fullName } }).catch(() => {});
+      }
+
+      return {
+        demo: false as const,
+        session: data.session,
+        user: data.user,
+        fullName: fullName || (data.user?.user_metadata?.full_name as string | undefined),
+        email: credential.email ?? data.user?.email ?? undefined,
+      };
     }
 
     const redirectTo = Crypto.createURL('/auth/callback');
@@ -80,9 +110,21 @@ export const authService = {
     });
     if (error) throw error;
     if (data.url) {
-      await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+      const res = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+      if (res.type === 'success' && res.url) {
+        const codeMatch = res.url.match(/[?&]code=([^&#]+)/);
+        if (codeMatch?.[1]) {
+          await supabase.auth.exchangeCodeForSession(codeMatch[1]);
+        }
+      }
     }
-    return { demo: false as const };
+    const { data: userRes } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+    return {
+      demo: false as const,
+      user: userRes.user ?? undefined,
+      email: userRes.user?.email ?? undefined,
+      fullName: (userRes.user?.user_metadata?.full_name as string | undefined) ?? undefined,
+    };
   },
 
   async signInWithGoogle() {
@@ -104,7 +146,13 @@ export const authService = {
         }
       }
     }
-    return { demo: false as const };
+    const { data: userRes } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+    return {
+      demo: false as const,
+      user: userRes.user ?? undefined,
+      email: userRes.user?.email ?? undefined,
+      fullName: (userRes.user?.user_metadata?.full_name as string | undefined) ?? undefined,
+    };
   },
 
   async requestPasswordReset(email: string) {
@@ -254,9 +302,65 @@ export const authService = {
     return data;
   },
 
+  async fetchAuthoritativeMemberships(userId: string) {
+    if (!isSupabaseConfigured) {
+      return null;
+    }
+    const [profileRes, rolesRes, guardiansRes] = await Promise.all([
+      supabase
+        .from('users')
+        .select(
+          'id, organization_id, email, full_name, phone, locale, biometric_enabled, auto_lock_minutes, quiet_hours_start, quiet_hours_end, notification_preferences'
+        )
+        .eq('id', userId)
+        .maybeSingle(),
+      supabase
+        .from('roles')
+        .select('id, organization_id, role, status, is_owner, site_id, classroom_ids, organizations(name)')
+        .eq('user_id', userId)
+        .eq('status', 'active'),
+      supabase
+        .from('guardians')
+        .select('child_id, consent_signed_at')
+        .eq('user_id', userId),
+    ]);
+
+    if (rolesRes.error) {
+      throw rolesRes.error;
+    }
+
+    const childIds = (guardiansRes.data ?? []).map((g) => g.child_id);
+    const consentSignedAt =
+      (guardiansRes.data ?? []).find((g) => g.consent_signed_at)?.consent_signed_at ??
+      new Date().toISOString();
+
+    const memberships: Membership[] = (rolesRes.data ?? []).map((r) => {
+      const orgRel = Array.isArray(r.organizations) ? r.organizations[0] : r.organizations;
+      return {
+        id: r.id,
+        organizationId: r.organization_id,
+        organizationName: orgRel?.name ?? 'TinyOs Center',
+        role: r.role as UserRole,
+        isOwner: Boolean(r.is_owner),
+        siteId: r.site_id ?? undefined,
+        classroomIds: Array.isArray(r.classroom_ids) ? r.classroom_ids : [],
+        childIds: r.role === 'parent' ? childIds : [],
+        status: 'active',
+      };
+    });
+
+    return {
+      profile: profileRes.data,
+      memberships,
+      consentSignedAt,
+    };
+  },
+
   async signOut() {
-    if (!isSupabaseConfigured) return;
-    await supabase.auth.signOut().catch(() => {});
+    if (isSupabaseConfigured) {
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+    }
+    await clearSecureSessionTokens();
   },
 };
 

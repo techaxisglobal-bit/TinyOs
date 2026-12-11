@@ -70,6 +70,7 @@ export interface Child {
   emergencyContacts: EmergencyContact[];
   enrollmentStatus: 'enrolled' | 'waitlist' | 'withdrawn' | 'graduated';
   guardianIds: string[];
+  strengths?: string[];
 }
 
 export interface AuthorizedPickup {
@@ -308,5 +309,90 @@ export interface AuditLogEntry {
   targetTable: string;
   metadata: Record<string, unknown>;
   createdAt: string;
+}
+
+export type LearningCategory = 'language' | 'math' | 'creativity' | 'motor' | 'social';
+export type ActivityDifficulty = 'explorer' | 'builder' | 'star';
+
+export interface LearningStep {
+  id: string;
+  prompt: string;
+  hint: string;
+  completedLabel: string;
+}
+
+export interface LearningActivity {
+  id: string;
+  organizationId: string;
+  title: string;
+  category: LearningCategory;
+  difficulty: ActivityDifficulty;
+  durationMinutes: number;
+  ageGroup: Classroom['ageGroup'];
+  summary: string;
+  materials: string[];
+  steps: LearningStep[];
+  assignedChildIds: string[];
+  completedByChildIds: string[];
+}
+
+export interface ChildMilestone {
+  id: string;
+  childId: string;
+  domain: LearningCategory;
+  title: string;
+  achievedAt: string;
+  note: string;
+}
+
+export interface SkillDomainProgress {
+  childId: string;
+  scores: Record<LearningCategory, number>; // 0-100
+  weeklyMinutes: number[]; // Mon-Sun
+  monthlyAttendancePct: number;
+}
+
+export interface CalendarEvent {
+  id: string;
+  organizationId: string;
+  classroomId?: string | null;
+  title: string;
+  dateLabel: string;
+  timeRange: string;
+  location: string;
+  category: 'event' | 'meeting' | 'lesson' | 'reminder';
+  description: string;
+  rsvpAccepted?: boolean;
+}
+
+export interface AppNotification {
+  id: string;
+  roleTarget: UserRole | 'all';
+  title: string;
+  body: string;
+  timeLabel: string;
+  category: 'achievement' | 'message' | 'reminder' | 'alert';
+  unread: boolean;
+  route?: string;
+}
+
+export interface ObservationTemplate {
+  id: string;
+  title: string;
+  type: ActivityType;
+  category: LearningCategory;
+  defaultNotes: string;
+}
+
+export interface ManagedUserRecord {
+  id: string;
+  fullName: string;
+  email: string;
+  role: 'parent' | 'teacher' | 'director';
+  classroomName?: string;
+  status: 'active' | 'invited' | 'inactive';
+  lastActiveLabel: string;
+  canApproveCheckIn: boolean;
+  canManageBilling: boolean;
 }
 

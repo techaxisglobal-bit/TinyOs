@@ -1,6 +1,6 @@
 import { Canvas, Fill, Shader, Skia } from '@shopify/react-native-skia';
 import { LinearGradient } from 'expo-linear-gradient';
-import React, { useEffect, useMemo } from 'react';
+import React, { memo, useEffect, useMemo } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import {
   cancelAnimation,
@@ -12,7 +12,7 @@ import {
 
 import { useAppStore } from '@/stores/appStore';
 
-import { useTinyTheme } from '../theme/useTinyTheme';
+import { useTheme } from '../theme/useTheme';
 import { getAuroraPalette, getTimeOfDay } from '../tokens';
 
 const AURORA_SKSL = `
@@ -40,12 +40,15 @@ function hexToRgbTuple(hex: string): [number, number, number] {
   return [((num >> 16) & 255) / 255, ((num >> 8) & 255) / 255, (num & 255) / 255];
 }
 
-export function AuroraBackground() {
+function AuroraBackgroundComponent() {
   const { width, height } = useWindowDimensions();
-  const { isDark, reduceMotion } = useTinyTheme();
+  const { colors, isDark, reduceMotion } = useTheme();
   const role = useAppStore((s) => s.currentUser?.role ?? null);
-  const timeOfDay = getTimeOfDay();
-  const [c1, c2, c3] = getAuroraPalette(role, timeOfDay, isDark);
+  const timeOfDay = useMemo(() => getTimeOfDay(), []);
+  const [c1, c2, c3] = useMemo(
+    () => getAuroraPalette(role, timeOfDay, isDark),
+    [isDark, role, timeOfDay]
+  );
 
   const time = useSharedValue(0);
 
@@ -80,6 +83,10 @@ export function AuroraBackground() {
     u_c3: rgb3,
   }));
 
+  if (isDark) {
+    return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]} />;
+  }
+
   if (!effect || reduceMotion || Platform.OS === 'web') {
     return (
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
@@ -103,4 +110,6 @@ export function AuroraBackground() {
     </View>
   );
 }
+
+export const AuroraBackground = memo(AuroraBackgroundComponent);
 

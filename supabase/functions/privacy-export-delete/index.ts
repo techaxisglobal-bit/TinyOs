@@ -10,6 +10,29 @@ Deno.serve(async (req) => {
     const { action, organizationId } = await req.json();
     const admin = createAdminClient();
 
+    if (!organizationId || typeof organizationId !== 'string') {
+      return new Response(JSON.stringify({ error: 'organizationId is required' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const { data: membership } = await admin
+      .from('roles')
+      .select('id')
+      .eq('organization_id', organizationId)
+      .eq('user_id', user.id)
+      .eq('status', 'active')
+      .limit(1)
+      .maybeSingle();
+
+    if (!membership) {
+      return new Response(JSON.stringify({ error: 'Active membership in organization required' }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
     if (action === 'export') {
       const { data: guardianLinks } = await admin
         .from('guardians')

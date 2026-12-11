@@ -1,4 +1,6 @@
-appId: com.tinyos.app
+appId: ${APP_ID}
+env:
+  APP_ID: "com.tinyos.app"
 ---
 - launchApp
 - assertVisible: "TinyOs"
@@ -8,7 +10,7 @@ appId: com.tinyos.app
 - assertVisible: "Acknowledged"
 - tapOn: "Billing"
 - assertVisible: "Current Balance"
-- tapOn: "Pay with Card"
+- tapOn:
+    id: "billing-pay-card-btn"
 - assertVisible: "Payment Confirmed"
 - tapOn: "Done"
-

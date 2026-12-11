@@ -1,8 +1,9 @@
 import { router } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { ArrowRight, Baby, Building2, Globe, Sparkles, Users } from 'lucide-react-native';
 import React, { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -14,24 +15,25 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
-  Accents,
+  CloudBadge,
+  CloudSceneIllustration,
   FontFamilies,
   GlassButton,
   GlassCard,
   Radii,
-  useTinyTheme,
+  TinyOsLogoMark,
+  useTheme,
 } from '@/design-system';
 import { navigatePostAuth } from '@/lib/auth/navigation';
 import { haptics } from '@/lib/haptics';
 import i18n from '@/lib/i18n';
-import { VERTICAL_SCROLL_PROPS } from '@/lib/scrollDefaults';
 import type { UserRole } from '@/lib/types/domain';
 import { useAuthStore } from '@/stores/authStore';
 
 export default function WelcomeScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation();
-  const { tokens, reduceMotion } = useTinyTheme();
+  const { colors, isDark, reduceMotion } = useTheme();
   const signInDemoRole = useAuthStore((s) => s.signInDemoRole);
   const currentLang = i18n.language === 'es' ? 'es' : 'en';
 
@@ -69,186 +71,209 @@ export default function WelcomeScreen() {
   };
 
   return (
-    <ScrollView
-      {...VERTICAL_SCROLL_PROPS}
-      alwaysBounceVertical={false}
-      style={styles.flex}
-      contentContainerStyle={[
-        styles.container,
-        { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 32 },
+    <View
+      style={[
+        styles.flex,
+        {
+          paddingTop: Math.max(0, insets.top),
+          backgroundColor: isDark ? colors.background : 'transparent',
+        },
       ]}
     >
-      <View style={styles.topRow}>
-        <Animated.View style={[styles.brandBadge, animatedLogoStyle]}>
-          <View style={[styles.logoOrb, { backgroundColor: Accents.coralSoft, borderColor: Accents.coral }]}>
-            <Sparkles size={16} color={Accents.coral} />
-          </View>
-          <Text style={[styles.brandText, { color: tokens.textPrimary }]}>TinyOs</Text>
-        </Animated.View>
+      <StatusBar style="auto" />
+      <ScrollView
+        style={isDark ? { backgroundColor: colors.background } : undefined}
+        keyboardShouldPersistTaps="handled"
+        bounces={Platform.OS === 'ios'}
+        overScrollMode="auto"
+        contentContainerStyle={[
+          styles.container,
+          {
+            paddingTop: 12,
+            paddingBottom: Math.max(insets.bottom, 16) + 28,
+            paddingLeft: Math.max(20, insets.left + 12),
+            paddingRight: Math.max(20, insets.right + 12),
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+      <View style={styles.innerColumn}>
+        <View style={styles.topRow}>
+          <Animated.View style={[styles.brandBadge, animatedLogoStyle]}>
+            <TinyOsLogoMark size={38} />
+            <Text style={[styles.brandText, { color: colors.textPrimary }]}>TinyOs</Text>
+          </Animated.View>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Switch language"
-          onPress={toggleLang}
-          style={[
-            styles.langPill,
-            { backgroundColor: tokens.glassFillElevated, borderColor: tokens.specularStart },
-          ]}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Switch language"
+            onPress={toggleLang}
+            style={[
+              styles.langPill,
+              { backgroundColor: colors.cardBg, borderColor: colors.cardBorder },
+            ]}
+          >
+            <Globe size={15} color={colors.brandPrimaryText} strokeWidth={2} />
+            <Text style={[styles.langLabel, { color: colors.textPrimary }]}>
+              {currentLang === 'en' ? 'ES' : 'EN'}
+            </Text>
+          </Pressable>
+        </View>
+
+        <GlassCard elevated radius={Radii.cardLarge} style={styles.heroCard}>
+          <View style={styles.heroTop}>
+            <CloudBadge label="Lavender Cloud Platform" tone="blush" dot />
+            <Animated.View style={animatedLogoStyle}>
+              <CloudSceneIllustration variant="welcome" width={144} height={92} />
+            </Animated.View>
+          </View>
+          <Text style={[styles.heroTitle, { color: colors.textPrimary }]}>
+            {t('auth.welcomeTitle')}
+          </Text>
+          <Text style={[styles.heroSubtitle, { color: colors.textSecondary }]}>
+            {t('auth.welcomeSubtitle')}
+          </Text>
+        </GlassCard>
+
+        {/* Three Calm Role Selection Cards */}
+        <GlassCard
+          testID="welcome-admin-choice"
+          onPress={() => router.push('/(auth)/admin-signup')}
+          accessibilityLabel={t('authFlow.runCenterTitle')}
         >
-          <Globe size={15} color={Accents.aqua} />
-          <Text style={[styles.langLabel, { color: tokens.textPrimary }]}>
-            {currentLang === 'en' ? 'ES' : 'EN'}
+          <View style={styles.roleRow}>
+            <View
+              style={[
+                styles.roleIcon,
+                { backgroundColor: colors.surfaceTintedLavender },
+              ]}
+            >
+              <Building2 size={22} color={colors.brandPrimaryText} strokeWidth={2} />
+            </View>
+            <View style={styles.roleInfo}>
+              <View style={styles.roleTitleRow}>
+                <Text style={[styles.roleTitle, { color: colors.textPrimary }]}>
+                  Application Owner
+                </Text>
+                <CloudBadge label="Admin" tone="violet" />
+              </View>
+              <Text style={[styles.roleDesc, { color: colors.textSecondary }]}>
+                {t('authFlow.runCenterDesc')}
+              </Text>
+            </View>
+            <ArrowRight size={18} color={colors.textMuted} strokeWidth={2} />
+          </View>
+        </GlassCard>
+
+        <GlassCard
+          testID="welcome-parent-choice"
+          onPress={() => router.push({ pathname: '/(auth)/invite', params: { hint: 'parent' } })}
+          accessibilityLabel={t('authFlow.parentTitle')}
+        >
+          <View style={styles.roleRow}>
+            <View style={[styles.roleIcon, { backgroundColor: colors.surfaceTintedBlush }]}>
+              <Baby size={22} color={colors.brandPinkText} strokeWidth={2} />
+            </View>
+            <View style={styles.roleInfo}>
+              <View style={styles.roleTitleRow}>
+                <Text style={[styles.roleTitle, { color: colors.textPrimary }]}>Parent</Text>
+                <CloudBadge label="Family" tone="blush" />
+              </View>
+              <Text style={[styles.roleDesc, { color: colors.textSecondary }]}>
+                {t('authFlow.parentDesc')}
+              </Text>
+            </View>
+            <ArrowRight size={18} color={colors.textMuted} strokeWidth={2} />
+          </View>
+        </GlassCard>
+
+        <GlassCard
+          testID="welcome-teacher-choice"
+          onPress={() => router.push({ pathname: '/(auth)/invite', params: { hint: 'teacher' } })}
+          accessibilityLabel={t('authFlow.teacherTitle')}
+        >
+          <View style={styles.roleRow}>
+            <View
+              style={[
+                styles.roleIcon,
+                { backgroundColor: colors.surfaceTintedLavender },
+              ]}
+            >
+              <Users size={22} color={colors.brandPrimaryText} strokeWidth={2} />
+            </View>
+            <View style={styles.roleInfo}>
+              <View style={styles.roleTitleRow}>
+                <Text style={[styles.roleTitle, { color: colors.textPrimary }]}>Teacher</Text>
+                <CloudBadge label="Educator" tone="lavender" />
+              </View>
+              <Text style={[styles.roleDesc, { color: colors.textSecondary }]}>
+                {t('authFlow.teacherDesc')}
+              </Text>
+            </View>
+            <ArrowRight size={18} color={colors.textMuted} strokeWidth={2} />
+          </View>
+        </GlassCard>
+
+        <View style={styles.returningBox}>
+          <Text style={[styles.returningLabel, { color: colors.textSecondary }]}>
+            {t('authFlow.returningUser')}
           </Text>
-        </Pressable>
+          <GlassButton
+            testID="welcome-sign-in-btn"
+            label={`${t('auth.signIn')} · Password / OTP`}
+            onPress={() => router.push('/(auth)/sign-in')}
+          />
+        </View>
+
+        {__DEV__ ? (
+          <GlassCard style={styles.demoCard}>
+            <View style={styles.demoHeader}>
+              <Sparkles size={15} color={colors.brandPrimaryText} strokeWidth={2} />
+              <Text style={[styles.demoLabel, { color: colors.textSecondary }]}>
+                {t('auth.demoTitle')} · Explore Sunnybrook Studio
+              </Text>
+            </View>
+            <View style={styles.demoChips}>
+              <GlassButton
+                label="Parent View"
+                variant="secondary"
+                style={styles.demoBtn}
+                onPress={() => handleDemo('parent')}
+              />
+              <GlassButton
+                label="Teacher View"
+                variant="secondary"
+                style={styles.demoBtn}
+                onPress={() => handleDemo('teacher')}
+              />
+              <GlassButton
+                label="Owner Admin"
+                variant="blush"
+                style={styles.demoBtn}
+                onPress={() => handleDemo('director')}
+              />
+            </View>
+          </GlassCard>
+        ) : null}
       </View>
-
-      <GlassCard elevated radius={Radii.cardLarge} style={styles.heroCard}>
-        <Animated.View style={[styles.orbRow, animatedLogoStyle]}>
-          <View style={[styles.orb, { backgroundColor: Accents.violetSoft, borderColor: Accents.violet }]}>
-            <Building2 size={24} color={Accents.violet} />
-          </View>
-          <View style={[styles.orb, { backgroundColor: Accents.aquaSoft, borderColor: Accents.aqua }]}>
-            <Users size={24} color={Accents.aqua} />
-          </View>
-          <View style={[styles.orb, { backgroundColor: Accents.coralSoft, borderColor: Accents.coral }]}>
-            <Baby size={24} color={Accents.coral} />
-          </View>
-        </Animated.View>
-
-        <Text style={[styles.heroTitle, { color: tokens.textPrimary }]}>
-          {t('auth.welcomeTitle')}
-        </Text>
-        <Text style={[styles.heroSubtitle, { color: tokens.textSecondary }]}>
-          {t('auth.welcomeSubtitle')}
-        </Text>
-      </GlassCard>
-
-      {/* Three Calm Role Choices */}
-      <GlassCard
-        testID="welcome-admin-choice"
-        onPress={() => router.push('/(auth)/admin-signup')}
-        accessibilityLabel={t('authFlow.runCenterTitle')}
-      >
-        <View style={styles.roleRow}>
-          <View style={[styles.roleIcon, { backgroundColor: Accents.violetSoft }]}>
-            <Building2 size={22} color={Accents.violet} />
-          </View>
-          <View style={styles.roleInfo}>
-            <Text style={[styles.roleTitle, { color: tokens.textPrimary }]}>
-              {t('authFlow.runCenterTitle')}
-            </Text>
-            <Text style={[styles.roleDesc, { color: tokens.textSecondary }]}>
-              {t('authFlow.runCenterDesc')}
-            </Text>
-          </View>
-          <ArrowRight size={18} color={tokens.textMuted} />
-        </View>
-      </GlassCard>
-
-      <GlassCard
-        testID="welcome-teacher-choice"
-        onPress={() => router.push({ pathname: '/(auth)/invite', params: { hint: 'teacher' } })}
-        accessibilityLabel={t('authFlow.teacherTitle')}
-      >
-        <View style={styles.roleRow}>
-          <View style={[styles.roleIcon, { backgroundColor: Accents.aquaSoft }]}>
-            <Users size={22} color={Accents.aqua} />
-          </View>
-          <View style={styles.roleInfo}>
-            <Text style={[styles.roleTitle, { color: tokens.textPrimary }]}>
-              {t('authFlow.teacherTitle')}
-            </Text>
-            <Text style={[styles.roleDesc, { color: tokens.textSecondary }]}>
-              {t('authFlow.teacherDesc')}
-            </Text>
-          </View>
-          <ArrowRight size={18} color={tokens.textMuted} />
-        </View>
-      </GlassCard>
-
-      <GlassCard
-        testID="welcome-parent-choice"
-        onPress={() => router.push({ pathname: '/(auth)/invite', params: { hint: 'parent' } })}
-        accessibilityLabel={t('authFlow.parentTitle')}
-      >
-        <View style={styles.roleRow}>
-          <View style={[styles.roleIcon, { backgroundColor: Accents.coralSoft }]}>
-            <Baby size={22} color={Accents.coral} />
-          </View>
-          <View style={styles.roleInfo}>
-            <Text style={[styles.roleTitle, { color: tokens.textPrimary }]}>
-              {t('authFlow.parentTitle')}
-            </Text>
-            <Text style={[styles.roleDesc, { color: tokens.textSecondary }]}>
-              {t('authFlow.parentDesc')}
-            </Text>
-          </View>
-          <ArrowRight size={18} color={tokens.textMuted} />
-        </View>
-      </GlassCard>
-
-      <View style={styles.returningBox}>
-        <Text style={[styles.returningLabel, { color: tokens.textSecondary }]}>
-          {t('authFlow.returningUser')}
-        </Text>
-        <GlassButton
-          testID="welcome-sign-in-btn"
-          label={t('auth.signIn')}
-          onPress={() => router.push('/(auth)/sign-in')}
-        />
-      </View>
-
-      {__DEV__ ? (
-        <View style={styles.demoSection}>
-          <Text style={[styles.demoLabel, { color: tokens.textMuted }]}>
-            {t('auth.demoTitle')} · Sunnybrook
-          </Text>
-          <View style={styles.demoChips}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Quick demo Parent"
-              onPress={() => handleDemo('parent')}
-              style={[styles.demoChip, { backgroundColor: tokens.glassFill, borderColor: tokens.specularStart }]}
-            >
-              <Text style={[styles.demoChipText, { color: tokens.textPrimary }]}>Parent</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Quick demo Teacher"
-              onPress={() => handleDemo('teacher')}
-              style={[styles.demoChip, { backgroundColor: tokens.glassFill, borderColor: tokens.specularStart }]}
-            >
-              <Text style={[styles.demoChipText, { color: tokens.textPrimary }]}>Teacher</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Quick demo Admin"
-              onPress={() => handleDemo('director')}
-              style={[styles.demoChip, { backgroundColor: tokens.glassFill, borderColor: tokens.specularStart }]}
-            >
-              <Text style={[styles.demoChipText, { color: tokens.textPrimary }]}>Admin</Text>
-            </Pressable>
-          </View>
-        </View>
-      ) : null}
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  container: { flexGrow: 1, paddingHorizontal: 20, gap: 14 },
-  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  brandBadge: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  logoOrb: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    borderWidth: 1,
+  container: { flexGrow: 1 },
+  innerColumn: { width: '100%', maxWidth: 640, alignSelf: 'center', gap: 16 },
+  topRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 10,
   },
-  brandText: { fontFamily: FontFamilies.extrabold, fontSize: 20 },
+  brandBadge: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  brandText: { fontFamily: FontFamilies.extrabold, fontSize: 22 },
   langPill: {
     minHeight: 44,
     paddingHorizontal: 14,
@@ -259,44 +284,31 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   langLabel: { fontFamily: FontFamilies.bold, fontSize: 13 },
-  heroCard: { gap: 14 },
-  orbRow: { flexDirection: 'row', gap: 12 },
-  orb: {
+  heroCard: { gap: 10 },
+  heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 8 },
+  heroTitle: { fontFamily: FontFamilies.bold, fontSize: 26, lineHeight: 34 },
+  heroSubtitle: { fontFamily: FontFamilies.regular, fontSize: 15, lineHeight: 23 },
+  roleRow: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 54 },
+  roleIcon: {
     width: 48,
     height: 48,
-    borderRadius: 24,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  heroTitle: { fontFamily: FontFamilies.extrabold, fontSize: 26, lineHeight: 32 },
-  heroSubtitle: { fontFamily: FontFamilies.regular, fontSize: 15, lineHeight: 22 },
-  roleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52 },
-  roleIcon: {
-    width: 46,
-    height: 46,
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  roleInfo: { flex: 1, gap: 2 },
+  roleInfo: { flex: 1, gap: 4 },
+  roleTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   roleTitle: { fontFamily: FontFamilies.bold, fontSize: 17 },
-  roleDesc: { fontFamily: FontFamilies.regular, fontSize: 13, lineHeight: 18 },
+  roleDesc: { fontFamily: FontFamilies.regular, fontSize: 13, lineHeight: 19 },
   returningBox: { gap: 8, marginTop: 4 },
   returningLabel: {
     textAlign: 'center',
     fontFamily: FontFamilies.medium,
     fontSize: 13,
   },
-  demoSection: { gap: 8, marginTop: 8, alignItems: 'center' },
-  demoLabel: { fontFamily: FontFamilies.medium, fontSize: 12 },
-  demoChips: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 },
-  demoChip: {
-    minHeight: 44,
-    paddingHorizontal: 16,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-    justifyContent: 'center',
-  },
-  demoChipText: { fontFamily: FontFamilies.semibold, fontSize: 13 },
+  demoCard: { gap: 12 },
+  demoHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  demoLabel: { fontFamily: FontFamilies.semibold, fontSize: 13 },
+  demoChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  demoBtn: { flexGrow: 1, minWidth: 140 },
 });

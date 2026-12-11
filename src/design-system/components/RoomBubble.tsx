@@ -1,6 +1,6 @@
 import { AlertTriangle, Users } from 'lucide-react-native';
 import React, { useEffect } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { PixelRatio, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
@@ -15,8 +15,8 @@ import { haptics } from '@/lib/haptics';
 import type { Classroom } from '@/lib/types/domain';
 import type { RatioStatus } from '@/stores/appStore';
 
-import { useTinyTheme } from '../theme/useTinyTheme';
-import { Accents, FontFamilies } from '../tokens';
+import { useTheme } from '../theme/useTheme';
+import { FontFamilies } from '../tokens';
 
 export interface RoomBubbleProps {
   classroom: Classroom;
@@ -24,20 +24,21 @@ export interface RoomBubbleProps {
   onPress: () => void;
 }
 
-const TOKEN_COLORS = {
-  coral: '#FF6B5B',
-  aqua: '#0EA5A4',
-  violet: '#7C5CFF',
-  sun: '#F59E0B',
-};
-
 export function RoomBubble({ classroom, ratio, onPress }: RoomBubbleProps) {
-  const { tokens, reduceMotion } = useTinyTheme();
+  const { colors, reduceMotion } = useTheme();
   const wobble = useSharedValue(0);
   const floatY = useSharedValue(0);
 
+  const tokenColorMap = {
+    coral: colors.brandPinkText,
+    aqua: colors.brandPrimaryText,
+    violet: colors.brandPrimary,
+    sun: colors.textPrimary,
+  };
+
+  const fontScale = Math.min(1.28, Math.max(1, PixelRatio.getFontScale?.() ?? 1));
   const baseSize = 148 + Math.round(ratio.utilization * 26);
-  const bubbleDiameter = Math.min(184, Math.max(142, baseSize));
+  const bubbleDiameter = Math.round(Math.min(184, Math.max(142, baseSize)) * fontScale);
 
   useEffect(() => {
     if (reduceMotion) {
@@ -79,8 +80,8 @@ export function RoomBubble({ classroom, ratio, onPress }: RoomBubbleProps) {
     transform: [{ translateY: floatY.value }, { rotate: `${wobble.value}deg` }],
   }));
 
-  const accent = ratio.isOverRatio ? Accents.sun : TOKEN_COLORS[classroom.colorToken];
-  const fill = ratio.isOverRatio ? 'rgba(245, 158, 11, 0.24)' : tokens.glassFillElevated;
+  const accent = ratio.isOverRatio ? colors.brandPinkText : tokenColorMap[classroom.colorToken];
+  const fill = ratio.isOverRatio ? colors.surfaceTintedBlush : colors.cardBg;
 
   return (
     <Animated.View style={animStyle}>
@@ -103,27 +104,40 @@ export function RoomBubble({ classroom, ratio, onPress }: RoomBubbleProps) {
           },
         ]}
       >
-        <View style={[styles.glowRing, { borderColor: `${accent}55` }]} />
+        <View style={[styles.glowRing, { borderColor: colors.cardBorder }]} />
 
-        <Text numberOfLines={1} style={[styles.roomName, { color: tokens.textPrimary }]}>
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.3}
+          style={[styles.roomName, { color: ratio.isOverRatio ? colors.tintedBlushText : colors.textPrimary }]}
+        >
           {classroom.name}
         </Text>
 
-        <Text style={[styles.headcount, { color: accent }]}>
+        <Text maxFontSizeMultiplier={1.25} style={[styles.headcount, { color: accent }]}>
           {ratio.presentCount}
-          <Text style={[styles.maxCount, { color: tokens.textMuted }]}>/{ratio.maxAllowed}</Text>
+          <Text
+            maxFontSizeMultiplier={1.25}
+            style={[
+              styles.maxCount,
+              { color: ratio.isOverRatio ? colors.tintedBlushMuted : colors.textMuted },
+            ]}
+          >
+            /{ratio.maxAllowed}
+          </Text>
         </Text>
 
         <View style={styles.metaPill}>
           {ratio.isOverRatio ? (
-            <AlertTriangle size={12} color={Accents.amberAlert} />
+            <AlertTriangle size={12} color={colors.brandPinkText} />
           ) : (
-            <Users size={12} color={tokens.textSecondary} />
+            <Users size={12} color={colors.textSecondary} />
           )}
           <Text
+            maxFontSizeMultiplier={1.25}
             style={[
               styles.metaText,
-              { color: ratio.isOverRatio ? Accents.amberAlert : tokens.textSecondary },
+              { color: ratio.isOverRatio ? colors.tintedBlushMuted : colors.textSecondary },
             ]}
           >
             {ratio.staffCount} staff · {classroom.targetRatioChildren}:1

@@ -79,5 +79,63 @@ npx expo start
 npm run typecheck   # tsc --noEmit
 npm run lint        # expo lint
 npm test            # Jest + React Native Testing Library
+npx expo install --check
+npx expo-doctor
 ```
-E2E Maestro flows live in `maestro/*.yaml` (`maestro test maestro/`).
+
+### Cross-Platform Maestro E2E Flows
+Maestro flows live in `maestro/*.yaml` and parameterize `APP_ID`:
+```bash
+# Android APK / Dev Build (default: com.tinyos.app)
+maestro test maestro/
+
+# Physical iPhone running EAS Development Build
+maestro test -e APP_ID=com.techaxis-global.tinyos maestro/
+# Or run iOS smoke suite only:
+maestro test -e APP_ID=com.techaxis-global.tinyos maestro/ios_smoke_flow.yaml
+```
+
+---
+
+## Building for iOS from Windows
+
+You do **not** need macOS, Xcode, or CocoaPods locally—all iOS builds and App Store Connect uploads run in the cloud via **EAS Build** (`eas-cli`).
+
+1. **Install & Authenticate EAS CLI:**
+   ```powershell
+   npm install -g eas-cli
+   eas login
+   eas init
+   ```
+2. **Store Environment Variables in EAS (Never Commit Secrets):**
+   ```powershell
+   eas env:create --environment preview --name EXPO_PUBLIC_SUPABASE_URL --value "https://your-project-ref.supabase.co" --visibility plaintext
+   eas env:create --environment preview --name EXPO_PUBLIC_SUPABASE_ANON_KEY --value "your-anon-key" --visibility sensitive
+   eas env:create --environment preview --name EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY --value "pk_test_..." --visibility plaintext
+   eas env:create --environment preview --name EXPO_PUBLIC_ENABLE_DEMO_FALLBACK --value "true" --visibility plaintext
+   ```
+3. **Register Your Physical iPhone UDID (for `development` and `preview` builds):**
+   ```powershell
+   eas device:create
+   ```
+   Scan the QR code on your iPhone and install the profile under **Settings -> General -> VPN & Device Management**.
+4. **Build in the Cloud:**
+   ```powershell
+   # Development client (for Maestro & live Metro debugging on physical iPhone)
+   eas build --platform ios --profile development
+
+   # Internal Ad-Hoc preview build (installable directly via QR code on registered iPhones)
+   eas build --platform ios --profile preview
+
+   # Production App Store / TestFlight build
+   eas build --platform ios --profile production
+   ```
+5. **Submit to TestFlight:**
+   ```powershell
+   eas submit --platform ios --profile production --latest
+   ```
+
+See the full walkthroughs and submission pack:
+- [docs/IOS_FIRST_BUILD_AND_TESTFLIGHT.md](docs/IOS_FIRST_BUILD_AND_TESTFLIGHT.md) — Step-by-step Apple Developer credential prompts, APNs key setup, Apple Pay & Sign in with Apple portal steps, and TestFlight tester setup
+- [docs/APP_STORE_SUBMISSION_CHECKLIST.md](docs/APP_STORE_SUBMISSION_CHECKLIST.md) — App Privacy nutrition label, COPPA/age rating, screenshot sizes, review notes template (including Guideline 3.1.3(e) childcare tuition exemption), and CI checklist
+- [CHANGELOG.md](CHANGELOG.md) — Summary of iOS readiness updates

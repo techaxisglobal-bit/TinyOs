@@ -1,7 +1,9 @@
+import { StatusBar } from 'expo-status-bar';
 import { CheckCircle2 } from 'lucide-react-native';
 import React, { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Modal, StyleSheet, Text, View } from 'react-native';
+import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   SlideInDown,
   useAnimatedStyle,
@@ -11,12 +13,11 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { ModalScrollContainer } from '@/components/ModalScrollContainer';
 import { haptics } from '@/lib/haptics';
 import type { Payment } from '@/lib/types/domain';
 
-import { useTinyTheme } from '../theme/useTinyTheme';
-import { Accents, FontFamilies } from '../tokens';
+import { useTheme } from '../theme/useTheme';
+import { FontFamilies } from '../tokens';
 import { GlassButton } from './GlassButton';
 import { GlassCard } from './GlassCard';
 
@@ -28,7 +29,8 @@ export interface PaymentRippleProps {
 
 export function PaymentRipple({ payment, invoiceNumber, onClose }: PaymentRippleProps) {
   const { t } = useTranslation();
-  const { tokens, reduceMotion } = useTinyTheme();
+  const insets = useSafeAreaInsets();
+  const { colors, reduceMotion } = useTheme();
 
   const ripple1 = useSharedValue(0.2);
   const ripple1Opacity = useSharedValue(0);
@@ -67,46 +69,68 @@ export function PaymentRipple({ payment, invoiceNumber, onClose }: PaymentRipple
   const formattedAmount = `$${(payment.amountCents / 100).toFixed(2)}`;
 
   return (
-    <Modal visible={Boolean(payment)} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        {/* Expanding liquid ripples */}
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.rippleRing, { borderColor: Accents.aquaBright }, r1Style]}
-        />
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.rippleRing, { borderColor: Accents.mint }, r2Style]}
-        />
+    <Modal
+      visible={Boolean(payment)}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      supportedOrientations={['portrait', 'landscape']}
+      onRequestClose={onClose}
+    >
+      <StatusBar style="auto" />
+      <View
+        style={[
+          styles.backdrop,
+          {
+            backgroundColor: colors.backdrop,
+            paddingTop: Math.max(24, insets.top),
+            paddingBottom: Math.max(24, insets.bottom),
+            paddingLeft: Math.max(24, insets.left),
+            paddingRight: Math.max(24, insets.right),
+          },
+        ]}
+      >
+        {/* Expanding Lavender & Blush liquid ripples */}
+        <Animated.View style={[styles.rippleRing, { borderColor: colors.brandLavender }, r1Style]} />
+        <Animated.View style={[styles.rippleRing, { borderColor: colors.brandPink }, r2Style]} />
 
-        <ModalScrollContainer backdropStyle={styles.transparentBackdrop}>
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          bounces={false}
+          overScrollMode="never"
+          showsVerticalScrollIndicator={false}
+        >
           <Animated.View
             entering={reduceMotion ? undefined : SlideInDown.springify().damping(18).stiffness(210)}
             style={styles.sheetWrap}
           >
             <GlassCard elevated style={styles.receiptCard}>
-              <View style={styles.iconWrap}>
-                <CheckCircle2 size={44} color={Accents.mint} />
+              <View style={[styles.iconWrap, { backgroundColor: colors.surfaceTintedLavender }]}>
+                <CheckCircle2 size={44} color={colors.brandPrimaryText} />
               </View>
-              <Text style={[styles.title, { color: tokens.textPrimary }]}>
+              <Text style={[styles.title, { color: colors.textPrimary }]}>
                 {t('billing.paymentSuccessTitle')}
               </Text>
-              <Text style={[styles.amount, { color: Accents.mint }]}>{formattedAmount}</Text>
-              <Text style={[styles.meta, { color: tokens.textSecondary }]}>
+              <Text style={[styles.amount, { color: colors.brandPrimaryText }]}>
+                {formattedAmount}
+              </Text>
+              <Text style={[styles.meta, { color: colors.textSecondary }]}>
                 {t('billing.receiptNumber', { number: payment.receiptNumber })}
               </Text>
               {invoiceNumber ? (
-                <Text style={[styles.meta, { color: tokens.textMuted }]}>
+                <Text style={[styles.meta, { color: colors.textMuted }]}>
                   {invoiceNumber} · {payment.method.toUpperCase()}
                 </Text>
               ) : null}
 
-              <View style={styles.divider} />
+              <View style={[styles.divider, { backgroundColor: colors.divider }]} />
 
-              <GlassButton label={t('common.done')} variant="aqua" onPress={onClose} />
+              <GlassButton label={t('common.done')} variant="primary" onPress={onClose} />
             </GlassCard>
           </Animated.View>
-        </ModalScrollContainer>
+        </ScrollView>
       </View>
     </Modal>
   );
@@ -115,13 +139,9 @@ export function PaymentRipple({ payment, invoiceNumber, onClose }: PaymentRipple
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.45)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  transparentBackdrop: {
-    backgroundColor: 'transparent',
-    width: '100%',
+    padding: 24,
   },
   rippleRing: {
     position: 'absolute',
@@ -129,6 +149,15 @@ const styles = StyleSheet.create({
     height: 140,
     borderRadius: 70,
     borderWidth: 3,
+  },
+  scroll: {
+    width: '100%',
+    maxHeight: '100%',
+  },
+  scrollContent: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   sheetWrap: {
     width: '100%',
@@ -142,7 +171,6 @@ const styles = StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: 36,
-    backgroundColor: Accents.mintSoft,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 12,
@@ -167,7 +195,6 @@ const styles = StyleSheet.create({
   },
   divider: {
     height: 1,
-    backgroundColor: 'rgba(148, 163, 184, 0.25)',
     marginVertical: 18,
   },
 });

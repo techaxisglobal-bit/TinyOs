@@ -1,0 +1,17 @@
+appId: ${APP_ID}
+env:
+  APP_ID: "com.techaxis-global.tinyos"
+---
+- launchApp:
+    clearState: true
+- assertVisible: "TinyOs"
+- tapOn: "Parent · Maya Lin"
+- assertVisible: "Today’s Living Timeline"
+- tapOn:
+    accessibilityLabel: "Open settings"
+- assertVisible: "Reduced Blur Glass (Battery & Older Devices)"
+- assertVisible: "Push Notifications"
+- tapOn: "Send Test Notification"
+- tapOn:
+    id: "settings-signout-btn"
+- assertVisible: "You've been signed out"

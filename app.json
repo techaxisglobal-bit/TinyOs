@@ -3,17 +3,38 @@
     "name": "TinyOs",
     "slug": "tinyos",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "tinyos",
     "userInterfaceStyle": "automatic",
+    "backgroundColor": "#F8F6FC",
+    "locales": {
+      "en": "./locales/en.json",
+      "es": "./locales/es.json"
+    },
     "ios": {
-      "bundleIdentifier": "com.tinyos.app",
+      "bundleIdentifier": "com.techaxis-global.tinyos",
+      "appleTeamId": "KNP6JF5S3Z",
+      "buildNumber": "2",
+      "supportsTablet": true,
       "usesAppleSignIn": true,
-      "icon": "./assets/expo.icon"
+      "associatedDomains": [
+        "applinks:tinyos.example.com",
+        "applinks:*.tinyos.example.com"
+      ],
+      "infoPlist": {
+        "CFBundleAllowMixedLocalizations": true,
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCameraUsageDescription": "TinyOs uses the camera only when teachers capture classroom photos or scan authorized pickup QR codes. Photos are stored privately and shared only with linked guardians.",
+        "NSPhotoLibraryUsageDescription": "TinyOs accesses your photo library only when you choose photos to attach to your child's private daily report. Only linked guardians and assigned teachers can view them.",
+        "NSPhotoLibraryAddUsageDescription": "TinyOs saves classroom photos you choose to download from your child's private daily timeline to your photo library.",
+        "NSFaceIDUsageDescription": "TinyOs uses Face ID to quickly lock and protect your child's records, photos, and family billing session on your device.",
+        "NSUserNotificationsUsageDescription": "TinyOs sends alerts for child check-ins, daily activity reports, teacher messages, and urgent center announcements."
+      }
     },
     "android": {
       "package": "com.tinyos.app",
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -31,9 +52,12 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#FF8C7A",
+          "backgroundColor": "#F8F6FC",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 76,
+          "dark": {
+            "backgroundColor": "#000000"
+          }
         }
       ],
       "expo-secure-store",
@@ -42,34 +66,48 @@
       [
         "expo-local-authentication",
         {
-          "faceIDPermission": "Allow TinyOs to unlock your family or classroom session with Face ID."
+          "faceIDPermission": "TinyOs uses Face ID to quickly lock and protect your child's records, photos, and family billing session on your device."
         }
       ],
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow TinyOs to scan pickup QR codes and capture classroom moments."
+          "cameraPermission": "TinyOs uses the camera only when teachers capture classroom photos or scan authorized pickup QR codes. Photos are stored privately and shared only with linked guardians.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow TinyOs to attach classroom photos and videos to daily reports."
+          "photosPermission": "TinyOs accesses your photo library only when you choose photos to attach to your child's private daily report. Only linked guardians and assigned teachers can view them.",
+          "cameraPermission": "TinyOs uses the camera only when teachers capture classroom photos or scan authorized pickup QR codes. Photos are stored privately and shared only with linked guardians.",
+          "microphonePermission": false
         }
       ],
       [
         "expo-notifications",
         {
-          "color": "#FF7A6B"
+          "color": "#9588D9"
         }
       ],
       [
         "@stripe/stripe-react-native",
         {
-          "merchantIdentifier": "merchant.com.tinyos.app",
+          "merchantIdentifier": "merchant.com.techaxis-global.tinyos",
           "enableGooglePay": true
         }
-      ]
+      ],
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "16.4",
+            "useFrameworks": "dynamic"
+          }
+        }
+      ],
+      "expo-status-bar"
     ],
     "experiments": {
       "typedRoutes": true,

@@ -1,0 +1,10 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "TinyOs",
+    "NSCameraUsageDescription": "TinyOs uses the camera only when teachers capture classroom photos or scan authorized pickup QR codes. Photos are stored privately and shared only with linked guardians.",
+    "NSPhotoLibraryUsageDescription": "TinyOs accesses your photo library only when you choose photos to attach to your child's private daily report. Only linked guardians and assigned teachers can view them.",
+    "NSPhotoLibraryAddUsageDescription": "TinyOs saves classroom photos you choose to download from your child's private daily timeline to your photo library.",
+    "NSFaceIDUsageDescription": "TinyOs uses Face ID to quickly lock and protect your child's records, photos, and family billing session on your device.",
+    "NSUserNotificationsUsageDescription": "TinyOs sends alerts for child check-ins, daily activity reports, teacher messages, and urgent center announcements."
+  }
+}

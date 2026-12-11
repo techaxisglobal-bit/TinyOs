@@ -1,25 +1,26 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Baby, Building2, KeyRound, Send, Users } from 'lucide-react-native';
-import React, { useCallback, useEffect, useState } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { Share, StyleSheet, Text, View } from 'react-native';
+import { Platform, Share, StyleSheet, Text, View } from 'react-native';
 import type { z } from 'zod';
 
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { PasswordStrengthMeter } from '@/components/auth/PasswordStrengthMeter';
 import {
-  Accents,
   EmptyState,
   FontFamilies,
   GlassButton,
   GlassCard,
   GlassInput,
+  type GlassInputHandle,
   SkeletonShimmer,
-  useTinyTheme,
+  useTheme,
 } from '@/design-system';
-import { navigatePostAuth } from '@/lib/auth/navigation';
+import { navigatePostAuth, safeBack } from '@/lib/auth/navigation';
 import { inviteJoinSchema, normalizeInviteCode } from '@/lib/auth/validation';
 import { haptics } from '@/lib/haptics';
 import type { InviteLookupResult } from '@/lib/types/domain';
@@ -30,7 +31,7 @@ type InviteJoinForm = z.infer<typeof inviteJoinSchema>;
 export default function InviteRedeemScreen() {
   const params = useLocalSearchParams<{ code?: string; hint?: string }>();
   const { t } = useTranslation();
-  const { tokens } = useTinyTheme();
+  const { colors, isDark } = useTheme();
 
   const lookupInvite = useAuthStore((s) => s.lookupInvite);
   const redeemInvite = useAuthStore((s) => s.redeemInvite);
@@ -41,11 +42,17 @@ export default function InviteRedeemScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [preview, setPreview] = useState<InviteLookupResult | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
-  const [passwordVal, setPasswordVal] = useState('');
+
+  const codeRef = useRef<GlassInputHandle>(null);
+  const fullNameRef = useRef<GlassInputHandle>(null);
+  const emailRef = useRef<GlassInputHandle>(null);
+  const passwordRef = useRef<GlassInputHandle>(null);
+  const childConfirmRef = useRef<GlassInputHandle>(null);
 
   const {
     control,
     handleSubmit,
+    getValues,
     formState: { errors },
   } = useForm<InviteJoinForm>({
     resolver: zodResolver(inviteJoinSchema),
@@ -56,6 +63,7 @@ export default function InviteRedeemScreen() {
       childNameConfirmation: '',
     },
   });
+  const passwordVal = useWatch({ control, name: 'password', defaultValue: '' });
 
   const verifyCode = useCallback(
     async (raw: string) => {
@@ -144,13 +152,22 @@ export default function InviteRedeemScreen() {
   };
 
   const onOAuthJoin = async (provider: 'apple' | 'google') => {
+    if (preview?.valid && preview.requiresChildConfirmation) {
+      const childConfirm = getValues('childNameConfirmation')?.trim();
+      if (!childConfirm) {
+        haptics.error();
+        setJoinError("Please enter your child's first name above before continuing.");
+        return;
+      }
+    }
     setJoinError(null);
     setSubmitting(true);
     try {
       const res = await redeemInvite({
         code: codeInput,
-        fullName: 'TinyOs Member',
-        email: `${provider}@oauth.tinyos`,
+        fullName: getValues('fullName')?.trim() || 'TinyOs Member',
+        email: getValues('email')?.trim() || `${provider}@oauth.tinyos`,
+        childNameConfirmation: getValues('childNameConfirmation'),
         provider,
       });
       if (!res.ok) {
@@ -178,7 +195,7 @@ export default function InviteRedeemScreen() {
           setPreview(null);
           setJoinError(null);
         } else {
-          router.back();
+          safeBack('/(auth)/welcome');
         }
       }}
     >
@@ -194,10 +211,10 @@ export default function InviteRedeemScreen() {
       {!checking && !preview ? (
         <GlassCard elevated style={styles.card}>
           <View style={styles.iconBadgeRow}>
-            <View style={[styles.iconCircle, { backgroundColor: Accents.aquaSoft }]}>
-              <KeyRound size={24} color={Accents.aqua} />
+            <View style={[styles.iconCircle, { backgroundColor: colors.surfaceTintedLavender }]}>
+              <KeyRound size={24} color={colors.brandPrimaryText} />
             </View>
-            <Text style={[styles.hintText, { color: tokens.textSecondary }]}>
+            <Text style={[styles.hintText, { color: colors.textSecondary }]}>
               {params.hint === 'teacher'
                 ? 'Teachers join with an invite code sent by your director.'
                 : params.hint === 'parent'
@@ -207,12 +224,23 @@ export default function InviteRedeemScreen() {
           </View>
 
           <GlassInput
+            ref={codeRef}
+            name="invite-code"
             testID="invite-code-input"
             label="Invite Code or Link"
             value={codeInput}
-            onChangeText={setCodeInput}
+            onChangeText={(text) => {
+              setCodeInput(text);
+              setJoinError(null);
+            }}
             autoCapitalize="characters"
             autoCorrect={false}
+            autoComplete="off"
+            textContentType="none"
+            returnKeyType="go"
+            onSubmitEditing={() => {
+              void verifyCode(codeInput);
+            }}
             placeholder={params.hint === 'teacher' ? 'ST4M9R' : 'SB7K2P'}
             error={joinError ?? undefined}
           />
@@ -243,7 +271,7 @@ export default function InviteRedeemScreen() {
           <GlassButton
             testID="invite-ask-new-btn"
             label={t('authFlow.askNewInvite')}
-            icon={<Send size={16} color="#FFF" />}
+            icon={<Send size={16} color={colors.textOnViolet} />}
             onPress={askCenterForNewInvite}
           />
           <GlassButton
@@ -268,27 +296,29 @@ export default function InviteRedeemScreen() {
                   styles.iconCircle,
                   {
                     backgroundColor:
-                      preview.role === 'teacher' ? Accents.aquaSoft : Accents.coralSoft,
+                      preview.role === 'teacher'
+                        ? colors.surfaceTintedLavender
+                        : colors.surfaceTintedBlush,
                   },
                 ]}
               >
                 {preview.role === 'teacher' ? (
-                  <Users size={22} color={Accents.aqua} />
+                  <Users size={22} color={colors.brandPrimaryText} />
                 ) : (
-                  <Baby size={22} color={Accents.coral} />
+                  <Baby size={22} color={colors.brandPinkText} />
                 )}
               </View>
               <View style={styles.offerInfo}>
-                <Text style={[styles.offerPrefix, { color: tokens.textSecondary }]}>
+                <Text style={[styles.offerPrefix, { color: colors.textSecondary }]}>
                   {t('authFlow.inviteOfferedPrefix')}
                 </Text>
                 <View style={styles.centerLine}>
-                  <Building2 size={15} color={Accents.violet} />
-                  <Text style={[styles.centerName, { color: tokens.textPrimary }]}>
+                  <Building2 size={15} color={colors.brandPrimaryText} />
+                  <Text style={[styles.centerName, { color: colors.textPrimary }]}>
                     {preview.centerName}
                   </Text>
                 </View>
-                <Text style={[styles.rolePill, { color: Accents.aqua }]}>
+                <Text style={[styles.rolePill, { color: colors.brandPrimaryText }]}>
                   {t('authFlow.inviteAsRole', {
                     role: preview.role === 'teacher' ? t('roles.teacher') : t('roles.parent'),
                   })}
@@ -303,10 +333,18 @@ export default function InviteRedeemScreen() {
               name="fullName"
               render={({ field: { onChange, value } }) => (
                 <GlassInput
+                  ref={fullNameRef}
+                  name="invite-fullname"
                   testID="invite-fullname-input"
                   label={t('authFlow.fullNameLabel')}
                   value={value}
                   onChangeText={onChange}
+                  autoCapitalize="words"
+                  autoComplete="name"
+                  textContentType="name"
+                  returnKeyType="next"
+                  blurOnSubmit={false}
+                  onSubmitEditing={() => emailRef.current?.focus()}
                   placeholder="Your full name"
                   error={errors.fullName?.message}
                 />
@@ -318,12 +356,20 @@ export default function InviteRedeemScreen() {
               name="email"
               render={({ field: { onChange, value } }) => (
                 <GlassInput
+                  ref={emailRef}
+                  name="invite-email"
                   testID="invite-email-input"
                   label={t('auth.emailLabel')}
                   value={value}
                   onChangeText={onChange}
                   keyboardType="email-address"
                   autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="email"
+                  textContentType="emailAddress"
+                  returnKeyType="next"
+                  blurOnSubmit={false}
+                  onSubmitEditing={() => passwordRef.current?.focus()}
                   placeholder="you@example.com"
                   error={errors.email?.message}
                 />
@@ -335,15 +381,27 @@ export default function InviteRedeemScreen() {
               name="password"
               render={({ field: { onChange, value } }) => (
                 <GlassInput
+                  ref={passwordRef}
+                  name="invite-password"
                   testID="invite-password-input"
                   label={t('auth.passwordLabel')}
                   value={value}
-                  onChangeText={(text) => {
-                    onChange(text);
-                    setPasswordVal(text);
-                  }}
+                  onChangeText={onChange}
                   secureTextEntry
                   showPasswordToggle
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="new-password"
+                  textContentType="newPassword"
+                  returnKeyType={preview.requiresChildConfirmation ? 'next' : 'done'}
+                  blurOnSubmit={!preview.requiresChildConfirmation}
+                  onSubmitEditing={() => {
+                    if (preview.requiresChildConfirmation) {
+                      childConfirmRef.current?.focus();
+                    } else {
+                      void handleSubmit(onCreateAccount)();
+                    }
+                  }}
                   placeholder="At least 8 characters with a number"
                   error={errors.password?.message}
                 />
@@ -358,10 +416,19 @@ export default function InviteRedeemScreen() {
                 name="childNameConfirmation"
                 render={({ field: { onChange, value } }) => (
                   <GlassInput
+                    ref={childConfirmRef}
+                    name="invite-child-confirm"
                     testID="invite-child-confirm-input"
                     label={t('authFlow.confirmChildLabel')}
                     value={value}
                     onChangeText={onChange}
+                    autoCapitalize="words"
+                    autoComplete="given-name"
+                    textContentType="givenName"
+                    returnKeyType="done"
+                    onSubmitEditing={() => {
+                      void handleSubmit(onCreateAccount)();
+                    }}
                     placeholder={
                       preview.childHintInitial
                         ? `Starts with ${preview.childHintInitial}`
@@ -373,7 +440,9 @@ export default function InviteRedeemScreen() {
               />
             ) : null}
 
-            {joinError ? <Text style={styles.errText}>{joinError}</Text> : null}
+            {joinError ? (
+              <Text style={[styles.errText, { color: colors.statusDanger }]}>{joinError}</Text>
+            ) : null}
 
             <GlassButton
               testID="invite-join-submit-btn"
@@ -383,6 +452,20 @@ export default function InviteRedeemScreen() {
               loading={submitting}
               onPress={handleSubmit(onCreateAccount)}
             />
+
+            {Platform.OS === 'ios' ? (
+              <AppleAuthentication.AppleAuthenticationButton
+                buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
+                buttonStyle={
+                  isDark
+                    ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
+                    : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
+                }
+                cornerRadius={999}
+                style={styles.appleBtn}
+                onPress={() => onOAuthJoin('apple')}
+              />
+            ) : null}
 
             <GlassButton
               label={t('auth.googleSignIn')}
@@ -415,5 +498,6 @@ const styles = StyleSheet.create({
   centerLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   centerName: { fontFamily: FontFamilies.extrabold, fontSize: 18 },
   rolePill: { fontFamily: FontFamilies.bold, fontSize: 13 },
-  errText: { color: Accents.danger, fontFamily: FontFamilies.medium, fontSize: 12 },
+  errText: { fontFamily: FontFamilies.medium, fontSize: 12 },
+  appleBtn: { height: 50, width: '100%' },
 });

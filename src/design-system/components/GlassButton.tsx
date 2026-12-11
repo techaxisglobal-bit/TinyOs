@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import React from 'react';
+import React, { memo, useCallback, useEffect, useMemo } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -10,17 +10,29 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Animated, {
+  cancelAnimation,
+  Easing,
   useAnimatedStyle,
   useSharedValue,
+  withSequence,
   withSpring,
+  withTiming,
 } from 'react-native-reanimated';
 
 import { haptics } from '@/lib/haptics';
 
-import { useTinyTheme } from '../theme/useTinyTheme';
-import { Accents, FontFamilies, Radii } from '../tokens';
+import { useTheme } from '../theme/useTheme';
+import { FontFamilies, Radii, Shadows } from '../tokens';
 
-export type GlassButtonVariant = 'primary' | 'aqua' | 'violet' | 'glass' | 'danger';
+export type GlassButtonVariant =
+  | 'primary'
+  | 'secondary'
+  | 'ghost'
+  | 'blush'
+  | 'aqua'
+  | 'violet'
+  | 'glass'
+  | 'danger';
 
 export interface GlassButtonProps {
   label: string;
@@ -35,8 +47,10 @@ export interface GlassButtonProps {
 }
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+const GRADIENT_START = { x: 0, y: 0 } as const;
+const GRADIENT_END = { x: 1, y: 1 } as const;
 
-export function GlassButton({
+function GlassButtonComponent({
   label,
   onPress,
   variant = 'primary',
@@ -47,26 +61,111 @@ export function GlassButton({
   accessibilityLabel,
   testID,
 }: GlassButtonProps) {
-  const { tokens, reduceMotion } = useTinyTheme();
+  const { colors, reduceMotion } = useTheme();
   const scale = useSharedValue(1);
+  const rippleScale = useSharedValue(0.2);
+  const rippleOpacity = useSharedValue(0);
+
+  useEffect(() => {
+    return () => {
+      cancelAnimation(scale);
+      cancelAnimation(rippleScale);
+      cancelAnimation(rippleOpacity);
+    };
+  }, [rippleOpacity, rippleScale, scale]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
     opacity: disabled ? 0.55 : 1,
   }));
 
-  const palette: Record<GlassButtonVariant, { colors: [string, string]; text: string }> = {
-    primary: { colors: ['#FF7B6B', '#FF564F'], text: '#FFFFFF' },
-    aqua: { colors: ['#14B8A6', '#0D9488'], text: '#FFFFFF' },
-    violet: { colors: ['#8B6EFF', '#6D4AFF'], text: '#FFFFFF' },
-    danger: { colors: ['#EF4444', '#DC2626'], text: '#FFFFFF' },
-    glass: {
-      colors: [tokens.glassFillElevated, tokens.glassFill],
-      text: tokens.textPrimary,
-    },
-  };
+  const rippleStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: rippleScale.value }],
+    opacity: rippleOpacity.value,
+  }));
+
+  const palette = useMemo<
+    Record<
+      GlassButtonVariant,
+      { colors: [string, string]; text: string; borderColor?: string; rippleColor: string }
+    >
+  >(
+    () => ({
+      primary: {
+        colors: colors.gradientPrimary,
+        text: colors.textOnViolet,
+        rippleColor: colors.brandLavender,
+      },
+      violet: {
+        colors: [colors.brandPrimaryRich, colors.brandPrimaryText],
+        text: colors.textOnViolet,
+        rippleColor: colors.brandLavender,
+      },
+      aqua: {
+        colors: colors.gradientPrimary,
+        text: colors.textOnViolet,
+        rippleColor: colors.brandLavender,
+      },
+      secondary: {
+        colors: colors.gradientSecondary,
+        text: colors.textPrimary,
+        borderColor: colors.brandLavender,
+        rippleColor: colors.brandLavender,
+      },
+      blush: {
+        colors: colors.gradientBlush,
+        text: colors.textOnBrightBlush,
+        borderColor: colors.brandPink,
+        rippleColor: colors.brandLavender,
+      },
+      danger: {
+        colors: colors.gradientDanger,
+        text: colors.textOnViolet,
+        rippleColor: colors.brandPink,
+      },
+      ghost: {
+        colors: ['transparent', 'transparent'],
+        text: colors.linkText,
+        borderColor: colors.chipBorder,
+        rippleColor: colors.brandLavender,
+      },
+      glass: {
+        colors: [colors.glassFillElevated, colors.glassFill],
+        text: colors.textPrimary,
+        borderColor: colors.cardBorder,
+        rippleColor: colors.brandLavender,
+      },
+    }),
+    [colors]
+  );
 
   const current = palette[variant];
+  const hasOutline = Boolean(current.borderColor);
+
+  const handlePress = useCallback(() => {
+    haptics.medium();
+    onPress();
+  }, [onPress]);
+
+  const handlePressIn = useCallback(() => {
+    if (reduceMotion) return;
+    scale.set(withSpring(0.96, { damping: 16, stiffness: 360 }));
+    rippleScale.set(0.25);
+    rippleOpacity.set(0.36);
+    rippleScale.set(
+      withTiming(1.9, { duration: 260, easing: Easing.out(Easing.cubic) })
+    );
+    rippleOpacity.set(
+      withSequence(
+        withTiming(0.28, { duration: 90 }),
+        withTiming(0, { duration: 200, easing: Easing.out(Easing.ease) })
+      )
+    );
+  }, [reduceMotion, rippleOpacity, rippleScale, scale]);
+
+  const handlePressOut = useCallback(() => {
+    scale.set(withSpring(1, { damping: 16, stiffness: 320 }));
+  }, [scale]);
 
   return (
     <AnimatedPressable
@@ -75,32 +174,38 @@ export function GlassButton({
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: disabled || loading }}
       disabled={disabled || loading}
-      onPress={() => {
-        haptics.medium();
-        onPress();
-      }}
-      onPressIn={() => {
-        if (!reduceMotion) {
-          scale.set(withSpring(0.96, { damping: 16, stiffness: 360 }));
-        }
-      }}
-      onPressOut={() => {
-        scale.set(withSpring(1, { damping: 16, stiffness: 320 }));
-      }}
-      style={[styles.base, animatedStyle, style]}
+      onPress={handlePress}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
+      style={[
+        styles.base,
+        variant === 'ghost' && styles.noShadow,
+        animatedStyle,
+        style,
+      ]}
     >
       <LinearGradient
         colors={current.colors}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
+        start={GRADIENT_START}
+        end={GRADIENT_END}
         style={[
           styles.gradient,
-          variant === 'glass' && {
-            borderWidth: 1,
-            borderColor: tokens.specularStart,
+          hasOutline && {
+            borderWidth: 1.25,
+            borderColor: current.borderColor,
           },
         ]}
       >
+        {/* Soft Lavender press ripple */}
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.rippleOverlay,
+            rippleStyle,
+            { backgroundColor: current.rippleColor },
+          ]}
+        />
+
         {loading ? (
           <ActivityIndicator color={current.text} size="small" />
         ) : (
@@ -114,16 +219,18 @@ export function GlassButton({
   );
 }
 
+export const GlassButton = memo(GlassButtonComponent);
+
 const styles = StyleSheet.create({
   base: {
     minHeight: 48,
     borderRadius: Radii.pill,
     overflow: 'hidden',
-    shadowColor: Accents.coral,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.16,
-    shadowRadius: 12,
-    elevation: 3,
+    ...Shadows.soft,
+  },
+  noShadow: {
+    shadowOpacity: 0,
+    elevation: 0,
   },
   gradient: {
     minHeight: 48,
@@ -132,17 +239,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: Radii.pill,
+    overflow: 'hidden',
+  },
+  rippleOverlay: {
+    position: 'absolute',
+    width: 140,
+    height: 140,
+    borderRadius: 70,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+    flexShrink: 1,
   },
   label: {
     fontFamily: FontFamilies.semibold,
     fontSize: 15,
-    letterSpacing: 0.2,
+    letterSpacing: 0.15,
+    flexShrink: 1,
+    textAlign: 'center',
   },
 });
-

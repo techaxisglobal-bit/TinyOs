@@ -5,20 +5,21 @@ import {
   CheckCircle2,
   HeartHandshake,
   Moon,
-  Palette,
+  Palette as PaletteIcon,
   Pill,
   Sparkles,
   Utensils,
 } from 'lucide-react-native';
-import React from 'react';
+import React, { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
+import { TINYOS_IMAGE_BLURHASH, TINYOS_IMAGE_TRANSITION_MS } from '@/lib/imageConfig';
 import type { ActivityLog, ActivityType } from '@/lib/types/domain';
 
-import { useTinyTheme } from '../theme/useTinyTheme';
-import { Accents, FontFamilies, Radii } from '../tokens';
+import { useTheme } from '../theme/useTheme';
+import { FontFamilies, Radii } from '../tokens';
 import { GlassButton } from './GlassButton';
 import { GlassCard } from './GlassCard';
 
@@ -30,19 +31,19 @@ export interface TimelineItemProps {
   onAcknowledgeIncident?: (logId: string) => void;
 }
 
-const TYPE_META: Record<ActivityType, { color: string; Icon: React.ComponentType<any> }> = {
-  meal: { color: Accents.coral, Icon: Utensils },
-  nap: { color: Accents.violet, Icon: Moon },
-  diaper: { color: Accents.aqua, Icon: Baby },
-  potty: { color: Accents.aquaBright, Icon: Baby },
-  mood: { color: Accents.sun, Icon: HeartHandshake },
-  activity: { color: Accents.mint, Icon: Palette },
-  incident: { color: Accents.danger, Icon: AlertCircle },
-  medication: { color: Accents.violet, Icon: Pill },
-  eod_summary: { color: Accents.aqua, Icon: Sparkles },
+const ICON_MAP: Record<ActivityType, { tone: 'violet' | 'blush'; Icon: React.ComponentType<any> }> = {
+  meal: { tone: 'violet', Icon: Utensils },
+  nap: { tone: 'violet', Icon: Moon },
+  diaper: { tone: 'violet', Icon: Baby },
+  potty: { tone: 'violet', Icon: Baby },
+  mood: { tone: 'blush', Icon: HeartHandshake },
+  activity: { tone: 'violet', Icon: PaletteIcon },
+  incident: { tone: 'blush', Icon: AlertCircle },
+  medication: { tone: 'violet', Icon: Pill },
+  eod_summary: { tone: 'violet', Icon: Sparkles },
 };
 
-export function TimelineItem({
+function TimelineItemComponent({
   log,
   index,
   childName,
@@ -50,90 +51,113 @@ export function TimelineItem({
   onAcknowledgeIncident,
 }: TimelineItemProps) {
   const { t } = useTranslation();
-  const { tokens, reduceMotion } = useTinyTheme();
-  const meta = TYPE_META[log.type];
+  const { colors, reduceMotion } = useTheme();
+  const meta = ICON_MAP[log.type];
+  const metaColor = meta.tone === 'blush' ? colors.brandPinkText : colors.brandPrimaryText;
+  const metaBg = meta.tone === 'blush' ? colors.surfaceTintedBlush : colors.surfaceTintedLavender;
   const Icon = meta.Icon;
 
-  const formattedTime = new Date(log.occurredAt).toLocaleTimeString([], {
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+  const formattedTime = useMemo(
+    () =>
+      new Date(log.occurredAt).toLocaleTimeString([], {
+        hour: 'numeric',
+        minute: '2-digit',
+      }),
+    [log.occurredAt]
+  );
 
-  const entering = reduceMotion
-    ? undefined
-    : FadeInDown.delay(Math.min(index, 6) * 55)
-        .springify()
-        .damping(16)
-        .stiffness(220);
+  const entering =
+    reduceMotion || index >= 5
+      ? undefined
+      : FadeInDown.delay(index * 45)
+          .springify()
+          .damping(16)
+          .stiffness(220);
+
+  const handlePressMedia = useCallback(() => {
+    onPressMedia?.(log);
+  }, [log, onPressMedia]);
+
+  const handleAcknowledge = useCallback(() => {
+    onAcknowledgeIncident?.(log.id);
+  }, [log.id, onAcknowledgeIncident]);
 
   return (
     <Animated.View entering={entering} style={styles.row}>
       <View style={styles.railCol}>
-        <View style={[styles.iconBubble, { backgroundColor: `${meta.color}24`, borderColor: meta.color }]}>
-          <Icon size={16} color={meta.color} />
+        <View style={[styles.iconBubble, { backgroundColor: metaBg, borderColor: metaColor }]}>
+          <Icon size={16} color={metaColor} />
         </View>
-        <View style={[styles.railLine, { backgroundColor: tokens.divider }]} />
+        <View style={[styles.railLine, { backgroundColor: colors.divider }]} />
       </View>
 
       <GlassCard
         style={styles.cardWrap}
         tintColor={
-          log.type === 'incident' && !log.acknowledgedAt
-            ? 'rgba(220, 38, 38, 0.12)'
-            : undefined
+          log.type === 'incident' && !log.acknowledgedAt ? colors.surfaceTintedBlush : undefined
         }
       >
         <View style={styles.headerRow}>
-          <Text style={[styles.title, { color: tokens.textPrimary }]}>{log.title}</Text>
-          <Text style={[styles.time, { color: tokens.textMuted }]}>{formattedTime}</Text>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>{log.title}</Text>
+          <Text style={[styles.time, { color: colors.textMuted }]}>{formattedTime}</Text>
         </View>
 
         {childName ? (
-          <Text style={[styles.childBadge, { color: meta.color }]}>{childName}</Text>
+          <Text style={[styles.childBadge, { color: metaColor }]}>{childName}</Text>
         ) : null}
 
         {log.notes ? (
-          <Text style={[styles.notes, { color: tokens.textSecondary }]}>{log.notes}</Text>
+          <Text style={[styles.notes, { color: colors.textSecondary }]}>{log.notes}</Text>
         ) : null}
 
         {log.mediaUri ? (
           <Pressable
-            onPress={() => onPressMedia?.(log)}
+            onPress={handlePressMedia}
             accessibilityRole="imagebutton"
             accessibilityLabel={`View photo for ${log.title}`}
-            style={styles.mediaWrap}
+            style={({ pressed }) => [styles.mediaWrap, pressed && styles.pressedFade]}
           >
             <Image
               source={{ uri: log.mediaUri }}
+              cachePolicy="memory-disk"
+              placeholder={{ blurhash: TINYOS_IMAGE_BLURHASH }}
+              recyclingKey={log.id}
               style={styles.media}
               contentFit="cover"
-              transition={220}
+              transition={TINYOS_IMAGE_TRANSITION_MS}
             />
           </Pressable>
         ) : null}
 
-        <View style={styles.footerRow}>
-          <Text style={[styles.author, { color: tokens.textMuted }]}>By {log.authorName}</Text>
-          {log.requiresParentAck ? (
-            log.acknowledgedAt ? (
-              <View style={styles.ackDone}>
-                <CheckCircle2 size={14} color={Accents.mint} />
-                <Text style={styles.ackDoneText}>{t('parent.incidentAcknowledged')}</Text>
-              </View>
-            ) : onAcknowledgeIncident ? (
-              <GlassButton
-                label={t('parent.acknowledgeIncident')}
-                variant="danger"
-                onPress={() => onAcknowledgeIncident(log.id)}
-                style={styles.ackBtn}
-              />
-            ) : null
+        <View style={styles.footerMetaRow}>
+          <Text style={[styles.author, { color: colors.textMuted }]}>By {log.authorName}</Text>
+          {log.requiresParentAck && log.acknowledgedAt ? (
+            <View style={[styles.ackDone, { backgroundColor: colors.surfaceTintedLavender }]}>
+              <CheckCircle2 size={14} color={colors.statusSuccess} />
+              <Text style={[styles.ackDoneText, { color: colors.statusSuccess }]}>
+                {t('parent.incidentAcknowledged')}
+              </Text>
+            </View>
           ) : null}
         </View>
+
+        {log.requiresParentAck && !log.acknowledgedAt && onAcknowledgeIncident ? (
+          <View style={styles.ackActionRow}>
+            <GlassButton
+              testID={`incident-ack-btn-${log.id}`}
+              label={t('parent.acknowledgeIncident')}
+              variant="danger"
+              onPress={handleAcknowledge}
+              style={styles.ackBtn}
+            />
+          </View>
+        ) : null}
       </GlassCard>
     </Animated.View>
   );
 }
+
+export const TimelineItem = memo(TimelineItemComponent);
 
 const styles = StyleSheet.create({
   row: {
@@ -161,15 +185,18 @@ const styles = StyleSheet.create({
   },
   cardWrap: {
     flex: 1,
+    minWidth: 0,
   },
   headerRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
     gap: 8,
   },
   title: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
     fontFamily: FontFamilies.bold,
     fontSize: 15,
   },
@@ -194,14 +221,18 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     overflow: 'hidden',
   },
+  pressedFade: {
+    opacity: 0.88,
+  },
   media: {
     width: '100%',
     height: 170,
     borderRadius: 18,
   },
-  footerRow: {
+  footerMetaRow: {
     marginTop: 10,
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
@@ -209,23 +240,28 @@ const styles = StyleSheet.create({
   author: {
     fontFamily: FontFamilies.medium,
     fontSize: 12,
+    flexShrink: 1,
   },
   ackDone: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: Accents.mintSoft,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: Radii.pill,
   },
   ackDoneText: {
-    color: Accents.mint,
     fontFamily: FontFamilies.semibold,
     fontSize: 12,
+    flexShrink: 1,
+  },
+  ackActionRow: {
+    marginTop: 12,
+    width: '100%',
   },
   ackBtn: {
-    minHeight: 44,
+    width: '100%',
+    minHeight: 48,
   },
 });
 

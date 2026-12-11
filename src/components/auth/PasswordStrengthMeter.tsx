@@ -2,20 +2,20 @@ import { Check } from 'lucide-react-native';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { Accents, FontFamilies, Radii, useTinyTheme } from '@/design-system';
+import { FontFamilies, Radii, useTheme } from '@/design-system';
 import { evaluatePasswordStrength } from '@/lib/auth/validation';
 
 export function PasswordStrengthMeter({ password }: { password: string }) {
-  const { tokens } = useTinyTheme();
+  const { colors } = useTheme();
   const result = evaluatePasswordStrength(password);
 
   if (!password) return null;
 
   const colorMap = {
-    weak: Accents.danger,
-    fair: Accents.sun,
-    good: Accents.aqua,
-    strong: Accents.mint,
+    weak: colors.statusDanger,
+    fair: colors.statusWarning,
+    good: colors.brandPrimaryText,
+    strong: colors.statusSuccess,
   };
   const labelMap = {
     weak: 'Needs a bit more strength',
@@ -35,7 +35,7 @@ export function PasswordStrengthMeter({ password }: { password: string }) {
             style={[
               styles.barSegment,
               {
-                backgroundColor: idx <= result.score ? activeColor : tokens.glassFill,
+                backgroundColor: idx <= result.score ? activeColor : colors.glassFill,
               },
             ]}
           />
@@ -54,11 +54,11 @@ export function PasswordStrengthMeter({ password }: { password: string }) {
 }
 
 function CheckChip({ ok, text }: { ok: boolean; text: string }) {
-  const { tokens } = useTinyTheme();
+  const { colors } = useTheme();
   return (
     <View style={styles.chip}>
-      <Check size={12} color={ok ? Accents.mint : tokens.textMuted} />
-      <Text style={[styles.chipText, { color: ok ? tokens.textPrimary : tokens.textMuted }]}>
+      <Check size={12} color={ok ? colors.statusSuccess : colors.textMuted} />
+      <Text style={[styles.chipText, { color: ok ? colors.textPrimary : colors.textMuted }]}>
         {text}
       </Text>
     </View>

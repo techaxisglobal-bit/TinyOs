@@ -1,0 +1,10 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "TinyOs",
+    "NSCameraUsageDescription": "TinyOs usa la cámara solo cuando los maestros toman fotos del salón o escanean códigos QR de recogida autorizada. Las fotos se guardan de forma privada y solo se comparten con los tutores vinculados.",
+    "NSPhotoLibraryUsageDescription": "TinyOs accede a tu biblioteca de fotos solo cuando eliges imágenes para adjuntar al reporte diario privado de tu hijo/a. Solo los tutores vinculados y maestros asignados pueden verlas.",
+    "NSPhotoLibraryAddUsageDescription": "TinyOs guarda en tu biblioteca de fotos las imágenes del salón que elijas descargar desde la línea de tiempo privada de tu hijo/a.",
+    "NSFaceIDUsageDescription": "TinyOs usa Face ID para bloquear rápidamente y proteger los registros, fotos y la sesión familiar de tu hijo/a en tu dispositivo.",
+    "NSUserNotificationsUsageDescription": "TinyOs envía alertas sobre entradas y salidas, reportes diarios, mensajes de maestros y avisos urgentes del centro."
+  }
+}

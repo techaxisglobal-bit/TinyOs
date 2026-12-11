@@ -1,15 +1,15 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as Localization from 'expo-localization';
 import { router } from 'expo-router';
-import React, { useState } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import React, { useRef, useState } from 'react';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import type { z } from 'zod';
 
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { PasswordStrengthMeter } from '@/components/auth/PasswordStrengthMeter';
-import { Accents, FontFamilies, GlassButton, GlassCard, GlassInput, HorizontalChipRow, Radii, useTinyTheme } from '@/design-system';
+import { FontFamilies, GlassButton, GlassCard, GlassInput, type GlassInputHandle, HorizontalChipScroller, Radii, useTheme } from '@/design-system';
 import { adminSignUpSchema } from '@/lib/auth/validation';
 import { haptics } from '@/lib/haptics';
 import { useAuthStore } from '@/stores/authStore';
@@ -35,11 +35,15 @@ const TIMEZONES = [
 
 export default function AdminSignUpScreen() {
   const { t } = useTranslation();
-  const { tokens } = useTinyTheme();
+  const { colors } = useTheme();
   const signUpAdminAccount = useAuthStore((s) => s.signUpAdminAccount);
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [passwordVal, setPasswordVal] = useState('');
+
+  const fullNameRef = useRef<GlassInputHandle>(null);
+  const emailRef = useRef<GlassInputHandle>(null);
+  const passwordRef = useRef<GlassInputHandle>(null);
+  const centerNameRef = useRef<GlassInputHandle>(null);
 
   const detectedCalendar = Localization.getCalendars()[0];
   const defaultTz =
@@ -63,6 +67,7 @@ export default function AdminSignUpScreen() {
       acceptTerms: undefined as unknown as true,
     },
   });
+  const passwordVal = useWatch({ control, name: 'password', defaultValue: '' });
 
   const onSubmit = async (data: AdminSignUpForm) => {
     setFormError(null);
@@ -96,10 +101,18 @@ export default function AdminSignUpScreen() {
           name="fullName"
           render={({ field: { onChange, value } }) => (
             <GlassInput
+              ref={fullNameRef}
+              name="admin-fullname"
               testID="admin-fullname-input"
               label={t('authFlow.fullNameLabel')}
               value={value}
               onChangeText={onChange}
+              autoCapitalize="words"
+              autoComplete="name"
+              textContentType="name"
+              returnKeyType="next"
+              blurOnSubmit={false}
+              onSubmitEditing={() => emailRef.current?.focus()}
               placeholder="Claire Bennett"
               error={errors.fullName?.message}
             />
@@ -111,12 +124,20 @@ export default function AdminSignUpScreen() {
           name="email"
           render={({ field: { onChange, value } }) => (
             <GlassInput
+              ref={emailRef}
+              name="admin-email"
               testID="admin-email-input"
               label={t('auth.emailLabel')}
               value={value}
               onChangeText={onChange}
               keyboardType="email-address"
               autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="email"
+              textContentType="emailAddress"
+              returnKeyType="next"
+              blurOnSubmit={false}
+              onSubmitEditing={() => passwordRef.current?.focus()}
               placeholder="director@sunshinecare.org"
               error={errors.email?.message}
             />
@@ -128,15 +149,21 @@ export default function AdminSignUpScreen() {
           name="password"
           render={({ field: { onChange, value } }) => (
             <GlassInput
+              ref={passwordRef}
+              name="admin-password"
               testID="admin-password-input"
               label={t('auth.passwordLabel')}
               value={value}
-              onChangeText={(text) => {
-                onChange(text);
-                setPasswordVal(text);
-              }}
+              onChangeText={onChange}
               secureTextEntry
               showPasswordToggle
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="new-password"
+              textContentType="newPassword"
+              returnKeyType="next"
+              blurOnSubmit={false}
+              onSubmitEditing={() => centerNameRef.current?.focus()}
               placeholder="Create a strong password"
               error={errors.password?.message}
             />
@@ -150,10 +177,17 @@ export default function AdminSignUpScreen() {
           name="centerName"
           render={({ field: { onChange, value } }) => (
             <GlassInput
+              ref={centerNameRef}
+              name="admin-center"
               testID="admin-center-input"
               label={t('authFlow.centerNameLabel')}
               value={value}
               onChangeText={onChange}
+              autoCapitalize="words"
+              autoComplete="organization"
+              textContentType="organizationName"
+              returnKeyType="done"
+              onSubmitEditing={Keyboard.dismiss}
               placeholder="Sunnybrook Early Learning"
               error={errors.centerName?.message}
             />
@@ -161,36 +195,39 @@ export default function AdminSignUpScreen() {
         />
 
         <View style={styles.fieldGroup}>
-          <Text style={[styles.label, { color: tokens.textSecondary }]}>
+          <Text style={[styles.label, { color: colors.textSecondary }]}>
             {t('authFlow.countryLabel')}
           </Text>
           <Controller
             control={control}
             name="country"
             render={({ field: { onChange, value } }) => (
-              <HorizontalChipRow
+              <HorizontalChipScroller
+                testID="admin-country-scroller"
                 data={COUNTRIES}
                 keyExtractor={(c) => c.code}
                 selectedKey={value}
-                accessibilityLabel={t('authFlow.countryLabel')}
-                renderChip={(c) => {
+                contentContainerStyle={styles.chipScrollerRow}
+                renderItem={(c) => {
                   const active = value === c.code;
                   return (
                     <Pressable
                       accessibilityRole="button"
-                      onPress={() => {
-                        haptics.selection();
-                        onChange(c.code);
-                      }}
+                      onPress={() => onChange(c.code)}
                       style={[
                         styles.pill,
                         {
-                          backgroundColor: active ? Accents.violet : tokens.glassFill,
-                          borderColor: active ? Accents.violet : tokens.specularStart,
+                          backgroundColor: active ? colors.brandPrimary : colors.chipBg,
+                          borderColor: active ? colors.brandPrimary : colors.chipBorder,
                         },
                       ]}
                     >
-                      <Text style={[styles.pillText, { color: active ? '#FFF' : tokens.textPrimary }]}>
+                      <Text
+                        style={[
+                          styles.pillText,
+                          { color: active ? colors.textOnViolet : colors.textPrimary },
+                        ]}
+                      >
                         {c.code}
                       </Text>
                     </Pressable>
@@ -202,37 +239,40 @@ export default function AdminSignUpScreen() {
         </View>
 
         <View style={styles.fieldGroup}>
-          <Text style={[styles.label, { color: tokens.textSecondary }]}>
+          <Text style={[styles.label, { color: colors.textSecondary }]}>
             {t('authFlow.timezoneLabel')}
           </Text>
           <Controller
             control={control}
             name="timezone"
             render={({ field: { onChange, value } }) => (
-              <HorizontalChipRow
+              <HorizontalChipScroller
+                testID="admin-timezone-scroller"
                 data={TIMEZONES}
                 keyExtractor={(tz) => tz}
                 selectedKey={value}
-                accessibilityLabel={t('authFlow.timezoneLabel')}
-                renderChip={(tz) => {
+                contentContainerStyle={styles.chipScrollerRow}
+                renderItem={(tz) => {
                   const active = value === tz;
                   const shortLabel = tz.split('/')[1]?.replace('_', ' ') ?? tz;
                   return (
                     <Pressable
                       accessibilityRole="button"
-                      onPress={() => {
-                        haptics.selection();
-                        onChange(tz);
-                      }}
+                      onPress={() => onChange(tz)}
                       style={[
                         styles.pill,
                         {
-                          backgroundColor: active ? Accents.aqua : tokens.glassFill,
-                          borderColor: active ? Accents.aqua : tokens.specularStart,
+                          backgroundColor: active ? colors.brandPrimary : colors.chipBg,
+                          borderColor: active ? colors.brandPrimary : colors.chipBorder,
                         },
                       ]}
                     >
-                      <Text style={[styles.pillText, { color: active ? '#FFF' : tokens.textPrimary }]}>
+                      <Text
+                        style={[
+                          styles.pillText,
+                          { color: active ? colors.textOnViolet : colors.textPrimary },
+                        ]}
+                      >
                         {shortLabel}
                       </Text>
                     </Pressable>
@@ -249,23 +289,28 @@ export default function AdminSignUpScreen() {
           render={({ field: { onChange, value } }) => (
             <View style={styles.termsBlock}>
               <View style={styles.switchRow}>
-                <Text style={[styles.termsText, { color: tokens.textPrimary }]}>
+                <Text style={[styles.termsText, { color: colors.textPrimary }]}>
                   {t('authFlow.termsAccept')}
                 </Text>
                 <Switch
                   testID="admin-terms-switch"
                   value={Boolean(value)}
+                  trackColor={{ true: colors.switchTrackTrue, false: colors.switchTrackFalse }}
                   onValueChange={(next) => onChange(next ? true : (false as unknown as true))}
                 />
               </View>
               {errors.acceptTerms?.message ? (
-                <Text style={styles.errText}>{errors.acceptTerms.message}</Text>
+                <Text style={[styles.errText, { color: colors.statusDanger }]}>
+                  {errors.acceptTerms.message}
+                </Text>
               ) : null}
             </View>
           )}
         />
 
-        {formError ? <Text style={styles.errText}>{formError}</Text> : null}
+        {formError ? (
+          <Text style={[styles.errText, { color: colors.statusDanger }]}>{formError}</Text>
+        ) : null}
 
         <GlassButton
           testID="admin-signup-submit-btn"
@@ -283,6 +328,7 @@ const styles = StyleSheet.create({
   card: { gap: 14 },
   fieldGroup: { gap: 8 },
   label: { fontFamily: FontFamilies.medium, fontSize: 13, paddingHorizontal: 4 },
+  chipScrollerRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 2 },
   pill: {
     minHeight: 44,
     paddingHorizontal: 14,
@@ -300,6 +346,6 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   termsText: { flex: 1, fontFamily: FontFamilies.medium, fontSize: 13, lineHeight: 19 },
-  errText: { color: Accents.danger, fontFamily: FontFamilies.medium, fontSize: 12 },
+  errText: { fontFamily: FontFamilies.medium, fontSize: 12 },
 });
 

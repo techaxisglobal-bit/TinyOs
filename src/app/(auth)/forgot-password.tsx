@@ -1,14 +1,14 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { router } from 'expo-router';
 import { CheckCircle2, Mail } from 'lucide-react-native';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 import type { z } from 'zod';
 
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
-import { Accents, FontFamilies, GlassButton, GlassCard, GlassInput, useTinyTheme } from '@/design-system';
+import { FontFamilies, GlassButton, GlassCard, GlassInput, type GlassInputHandle, useTheme } from '@/design-system';
 import { authService } from '@/lib/auth/authService';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { mapAuthError, forgotPasswordSchema } from '@/lib/auth/validation';
@@ -19,11 +19,12 @@ type ForgotForm = z.infer<typeof forgotPasswordSchema>;
 
 export default function ForgotPasswordScreen() {
   const { t } = useTranslation();
-  const { tokens } = useTinyTheme();
+  const { colors } = useTheme();
   const isOnline = useAppStore((s) => s.isOnline);
   const [sentEmail, setSentEmail] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const emailRef = useRef<GlassInputHandle>(null);
 
   const {
     control,
@@ -58,10 +59,10 @@ export default function ForgotPasswordScreen() {
     return (
       <AuthScaffold title={t('authFlow.resetSentTitle')} subtitle="Check your email inbox">
         <GlassCard elevated style={styles.card}>
-          <View style={[styles.iconCircle, { backgroundColor: Accents.mintSoft }]}>
-            <CheckCircle2 size={28} color={Accents.mint} />
+          <View style={[styles.iconCircle, { backgroundColor: colors.surfaceTintedLavender }]}>
+            <CheckCircle2 size={28} color={colors.brandPrimaryText} />
           </View>
-          <Text style={[styles.body, { color: tokens.textPrimary }]}>
+          <Text style={[styles.body, { color: colors.textPrimary }]}>
             If an account matches {sentEmail}, we sent a calm one-tap link to reset your password.
           </Text>
           <GlassButton
@@ -74,7 +75,7 @@ export default function ForgotPasswordScreen() {
               testID="forgot-dev-reset-btn"
               label="Open Reset Screen"
               variant="glass"
-              onPress={() => router.push('/(auth)/reset-password')}
+              onPress={() => router.replace('/(auth)/reset-password')}
             />
           ) : null}
         </GlassCard>
@@ -90,12 +91,21 @@ export default function ForgotPasswordScreen() {
           name="email"
           render={({ field: { onChange, value } }) => (
             <GlassInput
+              ref={emailRef}
+              name="forgot-email"
               testID="forgot-email-input"
               label={t('auth.emailLabel')}
               value={value}
               onChangeText={onChange}
               keyboardType="email-address"
               autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="email"
+              textContentType="emailAddress"
+              returnKeyType="send"
+              onSubmitEditing={() => {
+                void handleSubmit(onSubmit)();
+              }}
               placeholder="you@example.com"
               error={errors.email?.message ?? errorMsg ?? undefined}
             />
@@ -105,7 +115,7 @@ export default function ForgotPasswordScreen() {
           testID="forgot-submit-btn"
           label="Send Reset Link"
           loading={loading}
-          icon={<Mail size={16} color="#FFF" />}
+          icon={<Mail size={16} color={colors.textOnViolet} />}
           onPress={handleSubmit(onSubmit)}
         />
       </GlassCard>

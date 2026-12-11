@@ -1,7 +1,7 @@
 import { Canvas, Path, Skia } from '@shopify/react-native-skia';
 import { AlertTriangle, Check, Clock } from 'lucide-react-native';
-import React, { useEffect, useMemo, useRef } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
+import React, { memo, useCallback, useEffect, useMemo, useRef } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   runOnJS,
@@ -15,25 +15,23 @@ import Animated, {
 import { haptics } from '@/lib/haptics';
 import type { AttendanceStatus, Child } from '@/lib/types/domain';
 
-import { useTinyTheme } from '../theme/useTinyTheme';
-import { Accents, FontFamilies, Radii } from '../tokens';
+import { useTheme } from '../theme/useTheme';
+import { FontFamilies, Radii } from '../tokens';
 
 export interface HoldCheckInBubbleProps {
   child: Child;
   status: AttendanceStatus | 'not_arrived';
   pendingSync?: boolean;
-  onCompleteCheckIn: () => void;
-  onTapCheckedIn: () => void;
-  onOpenProfile?: () => void;
+  onCompleteCheckIn?: (childId: string) => void;
+  onTapCheckedIn?: (child: Child) => void;
+  onOpenProfile?: (childId: string) => void;
 }
 
 const HOLD_MS = 650;
-const HOLD_DELAY_MS = 85;
-const SCROLL_CANCEL_SLOP_PX = 10;
 const RING_SIZE = 74;
 const STROKE = 5;
 
-export function HoldCheckInBubble({
+function HoldCheckInBubbleComponent({
   child,
   status,
   pendingSync = false,
@@ -41,13 +39,10 @@ export function HoldCheckInBubble({
   onTapCheckedIn,
   onOpenProfile,
 }: HoldCheckInBubbleProps) {
-  const { tokens, reduceMotion } = useTinyTheme();
+  const { colors, reduceMotion } = useTheme();
   const progress = useSharedValue(0);
   const scale = useSharedValue(1);
   const completedRef = useRef(false);
-  const movedRef = useRef(false);
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
-  const delayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const initials = `${child.firstName[0] ?? ''}${child.lastName[0] ?? ''}`.toUpperCase();
   const isPresent = status === 'checked_in';
@@ -62,65 +57,26 @@ export function HoldCheckInBubble({
 
   const ringEnd = useDerivedValue(() => progress.value);
 
-  const clearHoldTimer = () => {
-    if (delayTimerRef.current) {
-      clearTimeout(delayTimerRef.current);
-      delayTimerRef.current = null;
-    }
-  };
-
   useEffect(() => {
     return () => {
-      clearHoldTimer();
       cancelAnimation(progress);
       cancelAnimation(scale);
     };
   }, [progress, scale]);
 
-  const finishHold = () => {
-    if (completedRef.current || movedRef.current) return;
+  const finishHold = useCallback(() => {
+    if (completedRef.current) return;
     completedRef.current = true;
-    clearHoldTimer();
     haptics.success();
     scale.set(
       withSpring(1.08, { damping: 10, stiffness: 320 }, () => {
         scale.set(withSpring(1, { damping: 14, stiffness: 260 }));
       })
     );
-    onCompleteCheckIn();
-  };
+    onCompleteCheckIn?.(child.id);
+  }, [child.id, onCompleteCheckIn, scale]);
 
-  const cancelActiveHold = () => {
-    clearHoldTimer();
-    if (!completedRef.current) {
-      cancelAnimation(progress);
-      progress.set(withTiming(0, { duration: 150 }));
-      scale.set(withSpring(1, { damping: 16, stiffness: 300 }));
-    } else {
-      progress.set(withTiming(0, { duration: 220 }));
-    }
-  };
-
-  const handleTouchStart = (e: GestureResponderEvent) => {
-    movedRef.current = false;
-    touchStartRef.current = {
-      x: e.nativeEvent.pageX,
-      y: e.nativeEvent.pageY,
-    };
-  };
-
-  const handleTouchMove = (e: GestureResponderEvent) => {
-    if (movedRef.current || !touchStartRef.current) return;
-    const dx = e.nativeEvent.pageX - touchStartRef.current.x;
-    const dy = e.nativeEvent.pageY - touchStartRef.current.y;
-    if (Math.hypot(dx, dy) > SCROLL_CANCEL_SLOP_PX) {
-      movedRef.current = true;
-      cancelActiveHold();
-    }
-  };
-
-  const handlePressIn = () => {
-    if (movedRef.current) return;
+  const handlePressIn = useCallback(() => {
     if (isPresent) {
       if (!reduceMotion) {
         scale.set(withSpring(0.96, { damping: 16, stiffness: 320 }));
@@ -129,45 +85,62 @@ export function HoldCheckInBubble({
     }
 
     completedRef.current = false;
-    clearHoldTimer();
-    // Wait briefly before grabbing haptics/animation so vertical scroll swipes pass through undisturbed.
-    delayTimerRef.current = setTimeout(() => {
-      if (movedRef.current || completedRef.current) return;
-      haptics.light();
-      if (!reduceMotion) {
-        scale.set(withSpring(0.95, { damping: 18, stiffness: 300 }));
-      }
-      const duration = Math.max(80, (reduceMotion ? 120 : HOLD_MS) - HOLD_DELAY_MS);
-      progress.set(
-        withTiming(1, { duration }, (finished) => {
-          if (finished) {
-            runOnJS(finishHold)();
-          }
-        })
-      );
-    }, HOLD_DELAY_MS);
-  };
+    haptics.light();
+    if (!reduceMotion) {
+      scale.set(withSpring(0.95, { damping: 18, stiffness: 300 }));
+    }
+    progress.set(
+      withTiming(1, { duration: reduceMotion ? 120 : HOLD_MS }, (finished) => {
+        if (finished) {
+          runOnJS(finishHold)();
+        }
+      })
+    );
+  }, [finishHold, isPresent, progress, reduceMotion, scale]);
 
-  const handlePressOut = () => {
-    touchStartRef.current = null;
+  const handlePressOut = useCallback(() => {
     if (isPresent) {
       scale.set(withSpring(1, { damping: 16, stiffness: 300 }));
       return;
     }
-    cancelActiveHold();
-  };
+    if (!completedRef.current) {
+      cancelAnimation(progress);
+      progress.set(withTiming(0, { duration: 180 }));
+      scale.set(withSpring(1, { damping: 16, stiffness: 300 }));
+    } else {
+      progress.set(withTiming(0, { duration: 220 }));
+    }
+  }, [isPresent, progress, scale]);
+
+  const handlePress = useCallback(() => {
+    if (isPresent) {
+      haptics.medium();
+      onTapCheckedIn?.(child);
+    }
+  }, [child, isPresent, onTapCheckedIn]);
+
+  const handleLongPress = useCallback(() => {
+    // Web / accessibility fallback if long-press fires before timing callback
+    if (!isPresent && !completedRef.current) {
+      finishHold();
+    }
+  }, [finishHold, isPresent]);
+
+  const handleOpenProfile = useCallback(() => {
+    onOpenProfile?.(child.id);
+  }, [child.id, onOpenProfile]);
 
   const cardAnimStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
   }));
 
   const statusColor = isPresent
-    ? Accents.mint
+    ? colors.brandPrimaryText
     : isCheckedOut
-      ? Accents.violet
+      ? colors.brandLavender
       : isAbsent
-        ? Accents.sun
-        : tokens.textMuted;
+        ? colors.brandPinkText
+        : colors.textMuted;
 
   const statusText = isPresent
     ? 'Present'
@@ -183,28 +156,15 @@ export function HoldCheckInBubble({
         accessibilityRole="button"
         accessibilityLabel={`${child.firstName} ${child.lastName}, ${statusText}`}
         accessibilityHint={isPresent ? 'Double tap to check out' : 'Press and hold to check in'}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchCancel={handlePressOut}
-        onPress={() => {
-          if (isPresent && !movedRef.current) {
-            haptics.medium();
-            onTapCheckedIn();
-          }
-        }}
-        onLongPress={() => {
-          // Web / accessibility fallback if long-press fires before timing callback
-          if (!isPresent && !completedRef.current && !movedRef.current) {
-            finishHold();
-          }
-        }}
+        onPress={handlePress}
+        onLongPress={handleLongPress}
         onPressIn={handlePressIn}
         onPressOut={handlePressOut}
         style={[
           styles.card,
           {
-            backgroundColor: isPresent ? 'rgba(16, 185, 129, 0.16)' : tokens.glassFillElevated,
-            borderColor: isPresent ? Accents.mint : tokens.specularStart,
+            backgroundColor: isPresent ? colors.surfaceTintedLavender : colors.cardBg,
+            borderColor: isPresent ? colors.brandPrimary : colors.cardBorder,
           },
         ]}
       >
@@ -213,13 +173,13 @@ export function HoldCheckInBubble({
             <Canvas style={styles.ringCanvas} pointerEvents="none">
               <Path
                 path={circlePath}
-                color={isPresent ? Accents.mint : 'rgba(148, 163, 184, 0.28)'}
+                color={isPresent ? colors.brandPrimary : colors.chipBorder}
                 style="stroke"
                 strokeWidth={STROKE}
               />
               <Path
                 path={circlePath}
-                color={Accents.aquaBright}
+                color={colors.brandPink}
                 style="stroke"
                 strokeWidth={STROKE}
                 strokeCap="round"
@@ -229,37 +189,46 @@ export function HoldCheckInBubble({
             </Canvas>
           ) : null}
 
-          <View style={[styles.avatar, { backgroundColor: child.avatarColor }]}>
-            <Text style={styles.initials}>{initials}</Text>
+          <View style={[styles.avatar, { backgroundColor: child.avatarColor || colors.brandPrimary }]}>
+            <Text style={[styles.initials, { color: colors.textOnViolet }]}>{initials}</Text>
             {isPresent ? (
-              <View style={styles.presentBadge}>
-                <Check size={12} color="#FFF" strokeWidth={3} />
+              <View
+                style={[
+                  styles.presentBadge,
+                  { backgroundColor: colors.brandPrimary, borderColor: colors.surfaceElevated },
+                ]}
+              >
+                <Check size={12} color={colors.textOnViolet} strokeWidth={3} />
               </View>
             ) : null}
           </View>
         </View>
 
-        <Text numberOfLines={1} style={[styles.name, { color: tokens.textPrimary }]}>
+        <Text style={[styles.name, { color: colors.textPrimary }]}>
           {child.firstName} {child.lastName[0]}.
         </Text>
 
         <View style={styles.statusRow}>
           <View style={[styles.dot, { backgroundColor: statusColor }]} />
-          <Text numberOfLines={1} style={[styles.statusLabel, { color: statusColor }]}>
+          <Text style={[styles.statusLabel, { color: statusColor }]}>
             {statusText}
           </Text>
-          {pendingSync ? <Clock size={11} color={Accents.sun} /> : null}
+          {pendingSync ? <Clock size={11} color={colors.statusWarning} /> : null}
         </View>
 
         {child.allergies.length > 0 ? (
           <Pressable
-            onPress={onOpenProfile}
+            onPress={handleOpenProfile}
             hitSlop={8}
             accessibilityLabel={`Allergies: ${child.allergies.join(', ')}`}
-            style={styles.allergyPill}
+            style={({ pressed }) => [
+              styles.allergyPill,
+              { backgroundColor: colors.brandPink },
+              pressed && { opacity: 0.8 },
+            ]}
           >
-            <AlertTriangle size={10} color={Accents.amberAlert} />
-            <Text numberOfLines={1} style={styles.allergyText}>
+            <AlertTriangle size={10} color={colors.textOnBrightBlush} />
+            <Text style={[styles.allergyText, { color: colors.textOnBrightBlush }]}>
               {child.allergies[0]}
             </Text>
           </Pressable>
@@ -269,12 +238,14 @@ export function HoldCheckInBubble({
   );
 }
 
+export const HoldCheckInBubble = memo(HoldCheckInBubbleComponent);
+
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
-    minWidth: 140,
+    width: '100%',
   },
   card: {
+    width: '100%',
     borderRadius: Radii.card,
     borderWidth: 1.2,
     paddingVertical: 14,
@@ -302,7 +273,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   initials: {
-    color: '#FFFFFF',
     fontFamily: FontFamilies.bold,
     fontSize: 19,
   },
@@ -313,20 +283,21 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: Accents.mint,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: '#FFF',
   },
   name: {
     fontFamily: FontFamilies.semibold,
     fontSize: 15,
     marginTop: 2,
+    textAlign: 'center',
   },
   statusRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    flexWrap: 'wrap',
     gap: 5,
   },
   dot: {
@@ -337,20 +308,24 @@ const styles = StyleSheet.create({
   statusLabel: {
     fontFamily: FontFamilies.medium,
     fontSize: 12,
+    textAlign: 'center',
+    flexShrink: 1,
   },
   allergyPill: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    flexWrap: 'wrap',
     gap: 4,
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 4,
     borderRadius: Radii.pill,
-    backgroundColor: 'rgba(245, 158, 11, 0.16)',
   },
   allergyText: {
-    color: Accents.amberAlert,
     fontFamily: FontFamilies.semibold,
     fontSize: 10,
+    textAlign: 'center',
+    flexShrink: 1,
   },
 });
 

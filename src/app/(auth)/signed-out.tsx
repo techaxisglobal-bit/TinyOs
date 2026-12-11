@@ -5,12 +5,12 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
-import { Accents, FontFamilies, GlassButton, GlassCard, useTinyTheme } from '@/design-system';
+import { FontFamilies, GlassButton, GlassCard, useTheme } from '@/design-system';
 import { useAuthStore } from '@/stores/authStore';
 
 export default function SignedOutScreen() {
   const { t } = useTranslation();
-  const { tokens } = useTinyTheme();
+  const { colors } = useTheme();
   const signOutReason = useAuthStore((s) => s.signOutReason);
   const clearSignedOutState = useAuthStore((s) => s.clearSignedOutState);
 
@@ -36,16 +36,16 @@ export default function SignedOutScreen() {
         <View
           style={[
             styles.iconCircle,
-            { backgroundColor: expired ? Accents.sunSoft : Accents.coralSoft },
+            { backgroundColor: expired ? colors.surfaceWarning : colors.surfaceTintedBlush },
           ]}
         >
           {expired ? (
-            <Clock size={28} color={Accents.amberAlert} />
+            <Clock size={28} color={colors.statusWarning} />
           ) : (
-            <LogOut size={28} color={Accents.coral} />
+            <LogOut size={28} color={colors.brandPinkText} />
           )}
         </View>
-        <Text style={[styles.body, { color: tokens.textPrimary }]}>
+        <Text style={[styles.body, { color: colors.textPrimary }]}>
           {expired
             ? 'For your family and classroom privacy, your session timed out cleanly.'
             : 'Your workspace is safely closed on this device.'}

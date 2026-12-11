@@ -7,9 +7,38 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const user = await requireAuthUser(req);
+    const cronSecret = Deno.env.get('BILLING_CRON_SECRET');
+    const providedSecret = req.headers.get('x-cron-secret');
     const { organizationId } = await req.json();
     const admin = createAdminClient();
+
+    if (!organizationId || typeof organizationId !== 'string') {
+      return new Response(JSON.stringify({ error: 'organizationId is required' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    let actorId: string | null = null;
+    if (!(cronSecret && providedSecret === cronSecret)) {
+      const user = await requireAuthUser(req);
+      actorId = user.id;
+      const { data: directorRole } = await admin
+        .from('roles')
+        .select('id')
+        .eq('organization_id', organizationId)
+        .eq('user_id', user.id)
+        .eq('role', 'director')
+        .eq('status', 'active')
+        .maybeSingle();
+
+      if (!directorRole) {
+        return new Response(JSON.stringify({ error: 'Director role required' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+    }
 
     const { data: openInvoices } = await admin
       .from('invoices')
@@ -29,7 +58,7 @@ Deno.serve(async (req) => {
 
     await admin.from('audit_logs').insert({
       organization_id: organizationId,
-      actor_id: user.id,
+      actor_id: actorId,
       action: 'billing.cycle_check',
       target_table: 'invoices',
       metadata: { checked: openInvoices?.length ?? 0, marked_overdue: markedOverdue },

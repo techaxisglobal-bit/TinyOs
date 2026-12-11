@@ -16,10 +16,10 @@ Deno.serve(async (req) => {
   }
 
   try {
-    await requireAuthUser(req);
+    const user = await requireAuthUser(req);
     const {
       organizationId,
-      recipientUserIds,
+      recipientUserIds = [],
       title,
       body,
       priority = 'normal',
@@ -27,7 +27,44 @@ Deno.serve(async (req) => {
       data = {},
     } = await req.json();
 
+    if (!organizationId || typeof organizationId !== 'string') {
+      return new Response(JSON.stringify({ error: 'organizationId is required' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
     const admin = createAdminClient();
+    const { data: callerRoles } = await admin
+      .from('roles')
+      .select('role')
+      .eq('organization_id', organizationId)
+      .eq('user_id', user.id)
+      .eq('status', 'active');
+
+    const roles = (callerRoles ?? []).map((r) => r.role as string);
+    if (roles.length === 0) {
+      return new Response(JSON.stringify({ error: 'Forbidden: active organization membership required' }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const isStaffOrDirector = roles.includes('director') || roles.includes('teacher');
+    const isSelfPushTest =
+      Array.isArray(recipientUserIds) &&
+      recipientUserIds.length === 1 &&
+      recipientUserIds[0] === user.id &&
+      Array.isArray(channels) &&
+      channels.every((ch) => ch === 'push');
+
+    if (!isStaffOrDirector && !isSelfPushTest) {
+      return new Response(JSON.stringify({ error: 'Forbidden: only staff or directors can notify other users' }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
     const { data: users } = await admin
       .from('users')
       .select('id, email, phone, expo_push_token, quiet_hours_start, quiet_hours_end, notification_preferences')

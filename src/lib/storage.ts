@@ -62,6 +62,21 @@ function createStorage(): KeyValueStorage {
   }
 }
 
+export const SESSION_STORAGE_KEYS = [
+  'TINYOS_QUERY_CACHE_V1',
+  'TINYOS_OFFLINE_MUTATION_QUEUE_V1',
+  'TINYOS_AUTO_LOCK_MINUTES',
+  'TINYOS_HAS_KIOSK_PIN',
+  'TINYOS_EXPO_PUSH_TOKEN',
+] as const;
+
+/** Clears cached query data, push tokens, offline queue, and lock metadata on logout. */
+export function clearSessionStorage(): void {
+  for (const key of SESSION_STORAGE_KEYS) {
+    appStorage.remove(key);
+  }
+}
+
 export const appStorage = createStorage();
 
 export const querySyncStorage = {

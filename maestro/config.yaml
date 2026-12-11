@@ -1,0 +1,4 @@
+flows:
+  - "*.yaml"
+env:
+  APP_ID: "com.tinyos.app"

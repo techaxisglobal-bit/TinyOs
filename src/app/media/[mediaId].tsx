@@ -1,31 +1,52 @@
 import { Image } from 'expo-image';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { X } from 'lucide-react-native';
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { FontFamilies, GlassCard, useTinyTheme } from '@/design-system';
-import { VERTICAL_SCROLL_PROPS } from '@/lib/scrollDefaults';
+import { FontFamilies, GlassCard, useTheme } from '@/design-system';
+import { safeBack } from '@/lib/auth/navigation';
+import { canAccessActivityLog } from '@/lib/auth/rbac';
+import { TINYOS_IMAGE_BLURHASH, TINYOS_IMAGE_TRANSITION_MS } from '@/lib/imageConfig';
 import { useAppStore } from '@/stores/appStore';
 
 export default function MediaViewerModal() {
   const { mediaId } = useLocalSearchParams<{ mediaId: string }>();
   const insets = useSafeAreaInsets();
-  const { tokens, reduceMotion } = useTinyTheme();
+  const { colors, reduceMotion } = useTheme();
+  const currentUser = useAppStore((s) => s.currentUser);
+  const children = useAppStore((s) => s.children);
   const activityLogs = useAppStore((s) => s.activityLogs);
-  const log = activityLogs.find((l) => l.id === mediaId);
+  const candidateLog = activityLogs.find((l) => l.id === mediaId);
+  const log = canAccessActivityLog(currentUser, candidateLog, children) ? candidateLog : undefined;
 
   return (
-    <View style={styles.backdrop}>
+    <View
+      style={[
+        styles.backdrop,
+        {
+          backgroundColor: colors.mediaBackdrop,
+          paddingTop: insets.top + 12,
+          paddingLeft: Math.max(18, insets.left),
+          paddingRight: Math.max(18, insets.right),
+        },
+      ]}
+    >
+      <StatusBar style="auto" />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Close photo"
-        onPress={() => router.back()}
-        style={[styles.closeBtn, { top: insets.top + 12 }]}
+        onPress={() => safeBack()}
+        style={({ pressed }) => [
+          styles.closeBtn,
+          { backgroundColor: colors.mediaControlBg },
+          pressed && styles.pressed,
+        ]}
       >
-        <X size={24} color="#FFF" />
+        <X size={24} color={colors.textOnViolet} />
       </Pressable>
 
       {log?.mediaUri ? (
@@ -33,23 +54,25 @@ export default function MediaViewerModal() {
           entering={reduceMotion ? undefined : ZoomIn.springify().damping(18)}
           style={styles.mediaBox}
         >
-          <Image source={{ uri: log.mediaUri }} style={styles.image} contentFit="contain" />
+          <Image
+            source={{ uri: log.mediaUri }}
+            cachePolicy="memory-disk"
+            placeholder={{ blurhash: TINYOS_IMAGE_BLURHASH }}
+            recyclingKey={log.id}
+            priority="high"
+            transition={TINYOS_IMAGE_TRANSITION_MS}
+            style={styles.image}
+            contentFit="contain"
+          />
         </Animated.View>
       ) : null}
 
       {log ? (
         <GlassCard elevated style={[styles.captionCard, { marginBottom: insets.bottom + 16 }]}>
-          <ScrollView
-            {...VERTICAL_SCROLL_PROPS}
-            alwaysBounceVertical={false}
-            overScrollMode="never"
-            style={styles.captionScroll}
-          >
-            <Text style={[styles.title, { color: tokens.textPrimary }]}>{log.title}</Text>
-            {log.notes ? (
-              <Text style={[styles.notes, { color: tokens.textSecondary }]}>{log.notes}</Text>
-            ) : null}
-          </ScrollView>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>{log.title}</Text>
+          {log.notes ? (
+            <Text style={[styles.notes, { color: colors.textSecondary }]}>{log.notes}</Text>
+          ) : null}
         </GlassCard>
       ) : null}
     </View>
@@ -59,16 +82,13 @@ export default function MediaViewerModal() {
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(10, 15, 30, 0.88)',
     justifyContent: 'space-between',
-    paddingHorizontal: 18,
   },
   closeBtn: {
     alignSelf: 'flex-end',
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -83,12 +103,9 @@ const styles = StyleSheet.create({
   },
   captionCard: {
     marginTop: 12,
-    maxHeight: 160,
-  },
-  captionScroll: {
-    flexGrow: 0,
   },
   title: { fontFamily: FontFamilies.bold, fontSize: 16 },
   notes: { fontFamily: FontFamilies.regular, fontSize: 14, marginTop: 4 },
+  pressed: { opacity: 0.8, transform: [{ scale: 0.95 }] },
 });
 

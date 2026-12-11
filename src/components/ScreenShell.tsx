@@ -1,131 +1,200 @@
-import { router } from 'expo-router';
-import { CloudOff, RefreshCw, Settings2, Wifi } from 'lucide-react-native';
-import React from 'react';
+import { router, type Href } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { ArrowLeft, Bell, CloudOff, Settings2, Wifi } from 'lucide-react-native';
+import React, { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  FlatList,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
+  SectionList,
   StyleSheet,
   Text,
   View,
+  type FlatListProps,
+  type ListRenderItem,
+  type SectionListData,
+  type SectionListProps,
+  type SectionListRenderItem,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Accents, FontFamilies, Radii, useTinyTheme } from '@/design-system';
+import { KeyboardAwareScreen } from '@/components/KeyboardAwareScreen';
+import { FontFamilies, Radii, useTabBarSpacing, useTheme } from '@/design-system';
+import { safeBack } from '@/lib/auth/navigation';
+import { filterNotificationsForUser } from '@/lib/auth/rbac';
 import { haptics } from '@/lib/haptics';
-import { useKeyboardBottomInset } from '@/lib/hooks/useKeyboardBottomInset';
-import { usePullToRefresh } from '@/lib/hooks/usePullToRefresh';
-import { getVerticalBounceProps, useTabBarClearance, VERTICAL_SCROLL_PROPS } from '@/lib/scrollDefaults';
 import { useAppStore } from '@/stores/appStore';
+import { useToastStore } from '@/stores/toastStore';
 
-export interface ScreenShellHeaderProps {
+export interface ScreenShellChromeProps {
   title: string;
   subtitle?: string;
   rightSlot?: React.ReactNode;
-}
-
-export interface ScreenShellProps extends ScreenShellHeaderProps {
-  children: React.ReactNode;
-  scrollable?: boolean;
-  refreshable?: boolean;
-  onRefresh?: () => Promise<void> | void;
+  showBack?: boolean;
+  hasTabBar?: boolean;
+  backFallback?: Href;
+  maxWidth?: number;
   contentStyle?: StyleProp<ViewStyle>;
+  onRefresh?: () => Promise<void> | void;
 }
 
-/**
- * Reusable top header + offline/conflict banner so single-FlatList and SectionList
- * screens can embed it directly inside ListHeaderComponent without nested ScrollViews.
- */
-export function ScreenShellHeader({ title, subtitle, rightSlot }: ScreenShellHeaderProps) {
+function useScreenShellChrome({
+  title,
+  subtitle,
+  rightSlot,
+  showBack = false,
+  hasTabBar,
+  backFallback,
+  onRefresh,
+}: ScreenShellChromeProps) {
   const { t } = useTranslation();
-  const { tokens } = useTinyTheme();
+  const { colors, isDark } = useTheme();
+  const {
+    isWide,
+    fontScale,
+    topSafeInset,
+    bottomSafeInset,
+    scrollBottomPadding,
+    tabBarTotalHeight,
+    hasFloatingTabBar,
+    horizontalInsets,
+  } = useTabBarSpacing({
+    hasTabBar: hasTabBar !== undefined ? hasTabBar : showBack ? false : undefined,
+    defaultHasTabBar: !showBack,
+  });
 
   const isOnline = useAppStore((s) => s.isOnline);
   const setOnline = useAppStore((s) => s.setOnline);
+  const refreshWorkspaceData = useAppStore((s) => s.refreshWorkspaceData);
   const offlineQueue = useAppStore((s) => s.offlineQueue);
+  const notifications = useAppStore((s) => s.notifications);
   const currentUser = useAppStore((s) => s.currentUser);
-  const switchRoleDemo = useAppStore((s) => s.switchRoleDemo);
+  const [refreshing, setRefreshing] = useState(false);
 
   const pendingCount = offlineQueue.length;
   const hasConflict = offlineQueue.some((m) => m.status === 'conflict');
+  const roleNotifs = filterNotificationsForUser(currentUser, notifications);
+  const unreadNotifs = roleNotifs.filter((n) => n.unread).length;
+  const stackHeaderControls = fontScale >= 1.3;
 
-  const cycleRole = () => {
-    if (!currentUser) return;
-    haptics.selection();
-    const order = ['parent', 'teacher', 'director'] as const;
-    const next = order[(order.indexOf(currentUser.role) + 1) % order.length];
-    switchRoleDemo(next);
-    router.replace('/');
+  const handlePullRefresh = async () => {
+    setRefreshing(true);
+    haptics.light();
+    try {
+      await refreshWorkspaceData();
+      await onRefresh?.();
+      useToastStore.getState().show({ title: 'Synced cleanly', tone: 'lavender' });
+    } finally {
+      setRefreshing(false);
+    }
   };
 
-  return (
-    <View style={styles.headerWrapper}>
-      <View style={styles.header}>
+  const header = (
+    <View style={[styles.header, stackHeaderControls && styles.headerStacked]}>
+      <View style={styles.headerLead}>
+        {showBack ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            onPress={() => {
+              haptics.light();
+              safeBack(backFallback);
+            }}
+            style={({ pressed }) => [
+              styles.backBtn,
+              { backgroundColor: colors.cardBg, borderColor: colors.cardBorder },
+              pressed && styles.btnPressed,
+            ]}
+          >
+            <ArrowLeft size={20} color={colors.textPrimary} />
+          </Pressable>
+        ) : null}
         <View style={styles.titleCol}>
           {subtitle ? (
-            <Text numberOfLines={1} style={[styles.subtitle, { color: tokens.textSecondary }]}>
+            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
               {subtitle}
             </Text>
           ) : null}
-          <Text numberOfLines={1} style={[styles.title, { color: tokens.textPrimary }]}>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>
             {title}
           </Text>
         </View>
+      </View>
 
-        <View style={styles.actionsRow}>
-          {rightSlot}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        directionalLockEnabled
+        nestedScrollEnabled
+        keyboardShouldPersistTaps="handled"
+        bounces={false}
+        overScrollMode="never"
+        style={styles.actionsScroller}
+        contentContainerStyle={styles.actionsRow}
+      >
+        {rightSlot}
 
-          {/* Quick online/offline toggle + sync indicator */}
+        {/* Quick online/offline toggle + sync indicator */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={isOnline ? 'Toggle offline test mode' : 'Reconnect and sync'}
+          onPress={() => {
+            haptics.light();
+            setOnline(!isOnline);
+          }}
+          style={({ pressed }) => [
+            styles.pillBtn,
+            {
+              backgroundColor: !isOnline ? colors.surfaceTintedBlush : colors.cardBg,
+              borderColor: !isOnline ? colors.brandPinkText : colors.cardBorder,
+            },
+            pressed && styles.btnPressed,
+          ]}
+        >
+          {isOnline ? (
+            <Wifi size={15} color={colors.brandPrimaryText} />
+          ) : (
+            <CloudOff size={15} color={colors.brandPinkText} />
+          )}
+          {pendingCount > 0 ? (
+            <Text style={[styles.queueBadge, { color: colors.textPrimary }]}>{pendingCount}</Text>
+          ) : null}
+        </Pressable>
+
+        {!isWide ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={isOnline ? 'Toggle offline test mode' : 'Reconnect and sync'}
+            accessibilityLabel={`Notifications, ${unreadNotifs} unread`}
             onPress={() => {
               haptics.light();
-              setOnline(!isOnline);
+              router.push('/notifications' as Href);
             }}
-            style={[
+            style={({ pressed }) => [
               styles.pillBtn,
               {
-                backgroundColor: !isOnline
-                  ? 'rgba(245, 158, 11, 0.22)'
-                  : tokens.glassFillElevated,
-                borderColor: !isOnline ? Accents.sun : tokens.specularStart,
+                backgroundColor: colors.cardBg,
+                borderColor: colors.cardBorder,
               },
+              pressed && styles.btnPressed,
             ]}
           >
-            {isOnline ? (
-              <Wifi size={15} color={Accents.mint} />
-            ) : (
-              <CloudOff size={15} color={Accents.amberAlert} />
-            )}
-            {pendingCount > 0 ? (
-              <Text style={[styles.queueBadge, { color: tokens.textPrimary }]}>{pendingCount}</Text>
+            <Bell size={16} color={colors.textPrimary} />
+            {unreadNotifs > 0 ? (
+              <View style={[styles.blushDot, { backgroundColor: colors.brandPink }]}>
+                <Text style={[styles.blushDotText, { color: colors.textOnBrightBlush }]}>
+                  {unreadNotifs}
+                </Text>
+              </View>
             ) : null}
           </Pressable>
+        ) : null}
 
-          {currentUser ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Switch role, currently ${currentUser.role}`}
-              onPress={cycleRole}
-              style={[
-                styles.rolePill,
-                {
-                  backgroundColor: tokens.glassFillElevated,
-                  borderColor: tokens.specularStart,
-                },
-              ]}
-            >
-              <RefreshCw size={12} color={Accents.coral} />
-              <Text style={[styles.roleText, { color: tokens.textPrimary }]}>
-                {t(`roles.${currentUser.role}`)}
-              </Text>
-            </Pressable>
-          ) : null}
-
+        {!isWide ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Open settings"
@@ -133,99 +202,433 @@ export function ScreenShellHeader({ title, subtitle, rightSlot }: ScreenShellHea
               haptics.light();
               router.push('/settings');
             }}
-            style={[
+            style={({ pressed }) => [
               styles.pillBtn,
               {
-                backgroundColor: tokens.glassFillElevated,
-                borderColor: tokens.specularStart,
+                backgroundColor: colors.cardBg,
+                borderColor: colors.cardBorder,
               },
+              pressed && styles.btnPressed,
             ]}
           >
-            <Settings2 size={16} color={tokens.textPrimary} />
+            <Settings2 size={16} color={colors.textPrimary} />
           </Pressable>
-        </View>
-      </View>
-
-      {!isOnline || pendingCount > 0 || hasConflict ? (
-        <View
-          style={[
-            styles.banner,
-            {
-              backgroundColor: hasConflict
-                ? 'rgba(220, 38, 38, 0.16)'
-                : 'rgba(245, 158, 11, 0.18)',
-              borderColor: hasConflict ? Accents.danger : Accents.sun,
-            },
-          ]}
-        >
-          <Text style={[styles.bannerText, { color: tokens.textPrimary }]}>
-            {hasConflict
-              ? t('common.conflictDetected')
-              : t('common.offlineBanner', { count: pendingCount })}
-          </Text>
-        </View>
-      ) : null}
+        ) : null}
+      </ScrollView>
     </View>
   );
+
+  const offlineBanner =
+    !isOnline || pendingCount > 0 || hasConflict ? (
+      <View
+        style={[
+          styles.banner,
+          {
+            backgroundColor: hasConflict ? colors.surfaceBlushStrong : colors.surfaceTintedBlush,
+            borderColor: colors.brandPinkText,
+          },
+        ]}
+      >
+        <Text style={[styles.bannerText, { color: colors.tintedBlushText }]}>
+          {hasConflict
+            ? t('common.conflictDetected')
+            : t('common.offlineBanner', { count: pendingCount })}
+        </Text>
+      </View>
+    ) : null;
+
+  const surfaceBg = isDark ? colors.background : 'transparent';
+
+  return {
+    colors,
+    surfaceBg,
+    isDark,
+    topSafeInset,
+    bottomSafeInset,
+    scrollBottomPadding,
+    tabBarTotalHeight,
+    hasFloatingTabBar,
+    horizontalInsets,
+    refreshing,
+    handlePullRefresh,
+    header,
+    offlineBanner,
+  };
+}
+
+export interface ScreenShellProps extends ScreenShellChromeProps {
+  children: React.ReactNode;
+  scrollable?: boolean;
 }
 
 export function ScreenShell({
-  title,
-  subtitle,
-  rightSlot,
-  children,
   scrollable = true,
-  refreshable = true,
-  onRefresh,
+  maxWidth = 840,
   contentStyle,
+  children,
+  ...chromeProps
 }: ScreenShellProps) {
-  const insets = useSafeAreaInsets();
-  const tabClearance = useTabBarClearance();
-  const androidKeyboardHeight = useKeyboardBottomInset();
-  const { refreshing, onRefresh: handleRefresh } = usePullToRefresh(onRefresh);
+  const {
+    colors,
+    surfaceBg,
+    isDark,
+    topSafeInset,
+    bottomSafeInset,
+    scrollBottomPadding,
+    tabBarTotalHeight,
+    hasFloatingTabBar,
+    horizontalInsets,
+    refreshing,
+    handlePullRefresh,
+    header,
+    offlineBanner,
+  } = useScreenShellChrome(chromeProps);
 
   if (!scrollable) {
     return (
       <View
         style={[
           styles.root,
-          { paddingTop: insets.top + 8 },
+          horizontalInsets,
+          {
+            backgroundColor: surfaceBg,
+            paddingTop: topSafeInset + 10,
+            paddingBottom: hasFloatingTabBar
+              ? tabBarTotalHeight + 16
+              : Math.max(bottomSafeInset, 16) + 12,
+          },
           contentStyle,
         ]}
       >
-        <ScreenShellHeader title={title} subtitle={subtitle} rightSlot={rightSlot} />
-        <View style={styles.flex}>{children}</View>
+        <StatusBar style="auto" />
+        <View style={styles.constrainedNonScroll}>
+          {header}
+          {offlineBanner}
+          <View style={styles.flex}>{children}</View>
+        </View>
       </View>
     );
   }
 
   return (
-    <ScrollView
-      {...VERTICAL_SCROLL_PROPS}
-      {...getVerticalBounceProps(refreshable)}
-      style={styles.flex}
+    <KeyboardAwareScreen
+      scrollable
+      maxWidth={maxWidth}
+      scrollTestID="screen-shell-scroll"
+      transparentSurface={!isDark}
+      topPadding={10}
+      bottomPaddingOverride={scrollBottomPadding}
+      horizontalPaddingOverride={horizontalInsets}
+      contentContainerStyle={contentStyle}
+      innerStyle={styles.constrainedColumn}
       refreshControl={
-        refreshable ? (
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={handlePullRefresh}
+          tintColor={colors.brandPrimary}
+          colors={[colors.brandPrimary]}
+        />
+      }
+    >
+      {header}
+      {offlineBanner}
+      {children}
+    </KeyboardAwareScreen>
+  );
+}
+
+export interface ScreenListShellProps<ItemT>
+  extends ScreenShellChromeProps,
+    Pick<
+      FlatListProps<ItemT>,
+      | 'data'
+      | 'keyExtractor'
+      | 'numColumns'
+      | 'columnWrapperStyle'
+      | 'extraData'
+      | 'initialNumToRender'
+      | 'maxToRenderPerBatch'
+      | 'updateCellsBatchingPeriod'
+      | 'windowSize'
+      | 'removeClippedSubviews'
+      | 'getItemLayout'
+    > {
+  listKey?: string;
+  renderItem: ListRenderItem<ItemT>;
+  ListEmptyComponent?: React.ReactNode;
+  listHeader?: React.ReactNode;
+  listFooter?: React.ReactNode;
+  itemGap?: number;
+  /** Optional modals/sheets rendered safely outside FlatList without nesting scrolls */
+  overlayChildren?: React.ReactNode;
+}
+
+const GapSeparator = memo(function GapSeparator({ gap }: { gap: number }) {
+  return <View style={{ height: gap }} />;
+});
+
+/**
+ * Single-scroller FlatList variant of ScreenShell with safe-area header pinning,
+ * pull-to-refresh, floating tab-bar bottom padding, and no nested same-direction scroll views.
+ */
+export function ScreenListShell<ItemT>({
+  data,
+  renderItem,
+  keyExtractor,
+  listKey,
+  numColumns = 1,
+  columnWrapperStyle,
+  ListEmptyComponent,
+  extraData,
+  initialNumToRender = 8,
+  maxToRenderPerBatch = 8,
+  updateCellsBatchingPeriod = 40,
+  windowSize = 7,
+  removeClippedSubviews = Platform.OS === 'android',
+  getItemLayout,
+  listHeader,
+  listFooter,
+  itemGap = 12,
+  maxWidth = 840,
+  contentStyle,
+  overlayChildren,
+  ...chromeProps
+}: ScreenListShellProps<ItemT>) {
+  const {
+    colors,
+    surfaceBg,
+    topSafeInset,
+    scrollBottomPadding,
+    horizontalInsets,
+    refreshing,
+    handlePullRefresh,
+    header,
+    offlineBanner,
+  } = useScreenShellChrome(chromeProps);
+
+  const renderWrappedItem = useCallback<ListRenderItem<ItemT>>(
+    (info) => {
+      const element = renderItem(info);
+      if (numColumns > 1) return element;
+      return <View style={[styles.constrainedSection, { maxWidth }]}>{element}</View>;
+    },
+    [maxWidth, numColumns, renderItem]
+  );
+
+  const resolvedColumnWrapperStyle = useMemo(
+    () =>
+      numColumns > 1
+        ? [{ maxWidth, width: '100%' as const, alignSelf: 'center' as const, gap: itemGap }, columnWrapperStyle]
+        : undefined,
+    [columnWrapperStyle, itemGap, maxWidth, numColumns]
+  );
+
+  const resolvedContentStyle = useMemo(
+    () => [
+      styles.listContent,
+      horizontalInsets,
+      {
+        paddingTop: 10,
+        paddingBottom: scrollBottomPadding,
+      },
+      contentStyle,
+    ],
+    [contentStyle, horizontalInsets, scrollBottomPadding]
+  );
+
+  const separatorComponent = useCallback(
+    () => <GapSeparator gap={itemGap} />,
+    [itemGap]
+  );
+
+  return (
+    <KeyboardAvoidingView
+      style={[styles.flex, { backgroundColor: surfaceBg, paddingTop: topSafeInset }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
+      <StatusBar style="auto" />
+      <FlatList
+        key={listKey}
+        testID="screen-shell-scroll"
+        data={data}
+        keyExtractor={keyExtractor}
+        numColumns={numColumns}
+        columnWrapperStyle={resolvedColumnWrapperStyle}
+        extraData={extraData}
+        initialNumToRender={initialNumToRender}
+        maxToRenderPerBatch={maxToRenderPerBatch}
+        updateCellsBatchingPeriod={updateCellsBatchingPeriod}
+        windowSize={windowSize}
+        removeClippedSubviews={removeClippedSubviews}
+        getItemLayout={getItemLayout}
+        style={[styles.flex, { backgroundColor: surfaceBg }]}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+        bounces={Platform.OS === 'ios'}
+        alwaysBounceVertical={Platform.OS === 'ios'}
+        overScrollMode="auto"
+        showsVerticalScrollIndicator={false}
+        refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={handleRefresh}
-            tintColor={Accents.coral}
-            colors={[Accents.coral, Accents.aqua]}
+            onRefresh={handlePullRefresh}
+            tintColor={colors.brandPrimary}
+            colors={[colors.brandPrimary]}
           />
-        ) : undefined
-      }
-      contentContainerStyle={[
-        styles.scrollContent,
-        {
-          paddingTop: insets.top + 8,
-          paddingBottom: Math.max(tabClearance, insets.bottom + androidKeyboardHeight + 24),
-        },
-        contentStyle,
-      ]}
+        }
+        contentContainerStyle={resolvedContentStyle}
+        ItemSeparatorComponent={itemGap > 0 ? separatorComponent : undefined}
+        ListHeaderComponent={
+          <View style={[styles.constrainedSection, { maxWidth, marginBottom: itemGap }]}>
+            {header}
+            {offlineBanner}
+            {listHeader}
+          </View>
+        }
+        ListFooterComponent={
+          listFooter ? (
+            <View style={[styles.constrainedSection, { maxWidth, marginTop: itemGap }]}>
+              {listFooter}
+            </View>
+          ) : undefined
+        }
+        ListEmptyComponent={
+          ListEmptyComponent ? (
+            <View style={[styles.constrainedSection, { maxWidth }]}>{ListEmptyComponent}</View>
+          ) : undefined
+        }
+        renderItem={renderWrappedItem}
+      />
+      {overlayChildren}
+    </KeyboardAvoidingView>
+  );
+}
+
+export interface ScreenSectionShellProps<ItemT, SectionT>
+  extends ScreenShellChromeProps,
+    Pick<
+      SectionListProps<ItemT, SectionT>,
+      | 'sections'
+      | 'keyExtractor'
+      | 'renderSectionHeader'
+      | 'renderSectionFooter'
+      | 'stickySectionHeadersEnabled'
+      | 'extraData'
+    > {
+  renderItem: SectionListRenderItem<ItemT, SectionT>;
+  ListEmptyComponent?: React.ReactNode;
+  listHeader?: React.ReactNode;
+  listFooter?: React.ReactNode;
+  itemGap?: number;
+  overlayChildren?: React.ReactNode;
+}
+
+/**
+ * Single-scroller SectionList variant of ScreenShell for sectioned directories, schedules, and billing ledgers.
+ */
+export function ScreenSectionShell<ItemT, SectionT>({
+  sections,
+  keyExtractor,
+  renderItem,
+  renderSectionHeader,
+  renderSectionFooter,
+  ListEmptyComponent,
+  stickySectionHeadersEnabled = false,
+  extraData,
+  listHeader,
+  listFooter,
+  itemGap = 10,
+  maxWidth = 840,
+  contentStyle,
+  overlayChildren,
+  ...chromeProps
+}: ScreenSectionShellProps<ItemT, SectionT>) {
+  const {
+    colors,
+    surfaceBg,
+    topSafeInset,
+    scrollBottomPadding,
+    horizontalInsets,
+    refreshing,
+    handlePullRefresh,
+    header,
+    offlineBanner,
+  } = useScreenShellChrome(chromeProps);
+
+  const renderSection = (
+    info: { section: SectionListData<ItemT, SectionT> }
+  ) => {
+    const el = renderSectionHeader?.(info);
+    if (!el) return null;
+    return <View style={[styles.constrainedSection, { maxWidth, marginTop: 6, marginBottom: 8 }]}>{el}</View>;
+  };
+
+  return (
+    <KeyboardAvoidingView
+      style={[styles.flex, { backgroundColor: surfaceBg, paddingTop: topSafeInset }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
-      <ScreenShellHeader title={title} subtitle={subtitle} rightSlot={rightSlot} />
-      {children}
-    </ScrollView>
+      <StatusBar style="auto" />
+      <SectionList
+        testID="screen-shell-scroll"
+        sections={sections}
+        keyExtractor={keyExtractor}
+        stickySectionHeadersEnabled={stickySectionHeadersEnabled}
+        extraData={extraData}
+        style={[styles.flex, { backgroundColor: surfaceBg }]}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+        bounces={Platform.OS === 'ios'}
+        alwaysBounceVertical={Platform.OS === 'ios'}
+        overScrollMode="auto"
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handlePullRefresh}
+            tintColor={colors.brandPrimary}
+            colors={[colors.brandPrimary]}
+          />
+        }
+        contentContainerStyle={[
+          styles.listContent,
+          horizontalInsets,
+          {
+            paddingTop: 10,
+            paddingBottom: scrollBottomPadding,
+          },
+          contentStyle,
+        ]}
+        ItemSeparatorComponent={itemGap > 0 ? () => <View style={{ height: itemGap }} /> : undefined}
+        ListHeaderComponent={
+          <View style={[styles.constrainedSection, { maxWidth, marginBottom: itemGap }]}>
+            {header}
+            {offlineBanner}
+            {listHeader}
+          </View>
+        }
+        ListFooterComponent={
+          listFooter ? (
+            <View style={[styles.constrainedSection, { maxWidth, marginTop: itemGap }]}>
+              {listFooter}
+            </View>
+          ) : undefined
+        }
+        ListEmptyComponent={
+          ListEmptyComponent ? (
+            <View style={[styles.constrainedSection, { maxWidth }]}>{ListEmptyComponent}</View>
+          ) : undefined
+        }
+        renderSectionHeader={renderSectionHeader ? renderSection : undefined}
+        renderSectionFooter={renderSectionFooter}
+        renderItem={(info) => (
+          <View style={[styles.constrainedSection, { maxWidth }]}>{renderItem(info)}</View>
+        )}
+      />
+      {overlayChildren}
+    </KeyboardAvoidingView>
   );
 }
 
@@ -235,43 +638,81 @@ const styles = StyleSheet.create({
   },
   root: {
     flex: 1,
-    paddingHorizontal: 18,
   },
-  scrollContent: {
-    paddingHorizontal: 18,
+  constrainedNonScroll: {
+    flex: 1,
+    width: '100%',
+    maxWidth: 960,
+    alignSelf: 'center',
+  },
+  listContent: {
+    flexGrow: 1,
+  },
+  constrainedSection: {
+    width: '100%',
+    alignSelf: 'center',
+    gap: 12,
+  },
+  constrainedColumn: {
+    width: '100%',
+    maxWidth: 840,
+    alignSelf: 'center',
+    flexGrow: 1,
     gap: 14,
-  },
-  headerWrapper: {
-    gap: 10,
   },
   header: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
     marginBottom: 6,
   },
+  headerStacked: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+  },
+  headerLead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 190,
+    minWidth: 180,
+  },
   titleCol: {
     flex: 1,
+    minWidth: 0,
+    gap: 2,
   },
   subtitle: {
     fontFamily: FontFamilies.medium,
     fontSize: 13,
+    lineHeight: 18,
   },
   title: {
     fontFamily: FontFamilies.extrabold,
     fontSize: 27,
+    lineHeight: 33,
     letterSpacing: -0.4,
+  },
+  actionsScroller: {
+    flexGrow: 0,
+    flexShrink: 1,
+    maxWidth: '100%',
   },
   actionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    paddingVertical: 2,
   },
   pillBtn: {
     minWidth: 44,
-    height: 44,
+    minHeight: 44,
     paddingHorizontal: 10,
+    paddingVertical: 8,
     borderRadius: Radii.pill,
     borderWidth: 1,
     flexDirection: 'row',
@@ -279,34 +720,43 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 4,
   },
+  backBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  btnPressed: {
+    opacity: 0.78,
+    transform: [{ scale: 0.96 }],
+  },
   queueBadge: {
     fontFamily: FontFamilies.bold,
     fontSize: 12,
-    fontVariant: ['tabular-nums'],
   },
-  rolePill: {
-    height: 44,
-    paddingHorizontal: 12,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-    flexDirection: 'row',
+  blushDot: {
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
     alignItems: 'center',
-    gap: 5,
+    justifyContent: 'center',
+    paddingHorizontal: 4,
   },
-  roleText: {
-    fontFamily: FontFamilies.semibold,
-    fontSize: 12,
+  blushDotText: {
+    fontFamily: FontFamilies.bold,
+    fontSize: 11,
   },
   banner: {
     borderRadius: 16,
     borderWidth: 1,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    marginBottom: 4,
   },
   bannerText: {
     fontFamily: FontFamilies.semibold,
-    fontSize: 13,
+    fontSize: 12,
+    lineHeight: 17,
   },
 });
-

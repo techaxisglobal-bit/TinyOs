@@ -1,15 +1,15 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { router } from 'expo-router';
 import { CheckCircle2 } from 'lucide-react-native';
-import React, { useState } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import React, { useRef, useState } from 'react';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 import type { z } from 'zod';
 
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { PasswordStrengthMeter } from '@/components/auth/PasswordStrengthMeter';
-import { Accents, FontFamilies, GlassButton, GlassCard, GlassInput, useTinyTheme } from '@/design-system';
+import { FontFamilies, GlassButton, GlassCard, GlassInput, type GlassInputHandle, useTheme } from '@/design-system';
 import { authService } from '@/lib/auth/authService';
 import { mapAuthError, resetPasswordSchema } from '@/lib/auth/validation';
 import { haptics } from '@/lib/haptics';
@@ -19,12 +19,13 @@ type ResetForm = z.infer<typeof resetPasswordSchema>;
 
 export default function ResetPasswordScreen() {
   const { t } = useTranslation();
-  const { tokens } = useTinyTheme();
+  const { colors } = useTheme();
   const isOnline = useAppStore((s) => s.isOnline);
   const [done, setDone] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
-  const [passwordVal, setPasswordVal] = useState('');
+  const passwordRef = useRef<GlassInputHandle>(null);
+  const confirmPasswordRef = useRef<GlassInputHandle>(null);
 
   const {
     control,
@@ -34,6 +35,7 @@ export default function ResetPasswordScreen() {
     resolver: zodResolver(resetPasswordSchema),
     defaultValues: { password: '', confirmPassword: '' },
   });
+  const passwordVal = useWatch({ control, name: 'password', defaultValue: '' });
 
   const onSubmit = async (data: ResetForm) => {
     setErrMsg(null);
@@ -54,10 +56,10 @@ export default function ResetPasswordScreen() {
     return (
       <AuthScaffold title="Password updated" subtitle="You are ready to sign in" showBack={false}>
         <GlassCard elevated style={styles.card}>
-          <View style={[styles.iconCircle, { backgroundColor: Accents.mintSoft }]}>
-            <CheckCircle2 size={28} color={Accents.mint} />
+          <View style={[styles.iconCircle, { backgroundColor: colors.surfaceTintedLavender }]}>
+            <CheckCircle2 size={28} color={colors.brandPrimaryText} />
           </View>
-          <Text style={[styles.body, { color: tokens.textPrimary }]}>
+          <Text style={[styles.body, { color: colors.textPrimary }]}>
             Your new password is saved cleanly.
           </Text>
           <GlassButton
@@ -78,15 +80,21 @@ export default function ResetPasswordScreen() {
           name="password"
           render={({ field: { onChange, value } }) => (
             <GlassInput
+              ref={passwordRef}
+              name="reset-password"
               testID="reset-password-input"
               label="New Password"
               value={value}
-              onChangeText={(text) => {
-                onChange(text);
-                setPasswordVal(text);
-              }}
+              onChangeText={onChange}
               secureTextEntry
               showPasswordToggle
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="new-password"
+              textContentType="newPassword"
+              returnKeyType="next"
+              blurOnSubmit={false}
+              onSubmitEditing={() => confirmPasswordRef.current?.focus()}
               placeholder="At least 8 characters with a number"
               error={errors.password?.message}
             />
@@ -100,15 +108,22 @@ export default function ResetPasswordScreen() {
           name="confirmPassword"
           render={({ field: { onChange, value } }) => (
             <GlassInput
+              ref={confirmPasswordRef}
+              name="reset-confirm-password"
               testID="reset-confirm-input"
               label="Confirm Password"
               value={value}
-              onChangeText={(text) => {
-                onChange(text);
-                setPasswordVal(text);
-              }}
+              onChangeText={onChange}
               secureTextEntry
               showPasswordToggle
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="new-password"
+              textContentType="newPassword"
+              returnKeyType="done"
+              onSubmitEditing={() => {
+                void handleSubmit(onSubmit)();
+              }}
               placeholder="Re-enter your password"
               error={errors.confirmPassword?.message ?? errMsg ?? undefined}
             />

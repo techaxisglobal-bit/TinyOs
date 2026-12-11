@@ -1,9 +1,10 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { ArrowLeft, CheckCheck, Send } from 'lucide-react-native';
-import React, { useMemo, useRef, useState } from 'react';
+import React, { type ComponentRef, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
-  KeyboardAvoidingView,
+  Keyboard,
   Platform,
   Pressable,
   RefreshControl,
@@ -11,24 +12,258 @@ import {
   Text,
   TextInput,
   View,
+  type ListRenderItem,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Accents, EmptyState, FontFamilies, GlassCard, Radii, useTinyTheme } from '@/design-system';
+import { KeyboardAwareScreen } from '@/components/KeyboardAwareScreen';
+import {
+  EmptyState,
+  FontFamilies,
+  GlassButton,
+  Radii,
+  useKeyboardAware,
+  useTheme,
+} from '@/design-system';
+import { safeBack } from '@/lib/auth/navigation';
+import { canAccessConversation } from '@/lib/auth/rbac';
 import { haptics } from '@/lib/haptics';
-import { useKeyboardBottomInset } from '@/lib/hooks/useKeyboardBottomInset';
-import { usePullToRefresh } from '@/lib/hooks/usePullToRefresh';
-import { getVerticalBounceProps, VERTICAL_SCROLL_PROPS } from '@/lib/scrollDefaults';
 import type { ChatMessage } from '@/lib/types/domain';
 import { useAppStore } from '@/stores/appStore';
+
+const messageKeyExtractor = (m: ChatMessage) => m.id;
+
+const ChatMessageBubble = memo(function ChatMessageBubble({
+  message,
+  isMine,
+}: {
+  message: ChatMessage;
+  isMine: boolean;
+}) {
+  const { colors, isDark } = useTheme();
+  const bubbleFill = isMine
+    ? colors.brandPrimary
+    : isDark
+      ? colors.surfaceTintedLavender
+      : colors.brandLavender;
+  const bubbleTextColor = isMine ? colors.textOnViolet : colors.tintedLavenderText;
+  const metaColor = isMine ? colors.textOnVioletMuted : colors.tintedLavenderMuted;
+  const senderColor = isDark ? colors.brandLavender : colors.tintedLavenderText;
+
+  const formattedTime = useMemo(
+    () =>
+      new Date(message.createdAt).toLocaleTimeString([], {
+        hour: 'numeric',
+        minute: '2-digit',
+      }),
+    [message.createdAt]
+  );
+
+  return (
+    <View style={[styles.bubbleWrap, isMine ? styles.alignEnd : styles.alignStart]}>
+      <View
+        style={[
+          styles.bubble,
+          {
+            backgroundColor: bubbleFill,
+            borderColor: isMine ? colors.brandPrimary : colors.cardBorder,
+          },
+        ]}
+      >
+        {!isMine ? (
+          <Text style={[styles.sender, { color: senderColor }]}>{message.senderName}</Text>
+        ) : null}
+        <Text style={[styles.body, { color: bubbleTextColor }]}>{message.body}</Text>
+        <View style={styles.metaRow}>
+          <Text style={[styles.time, { color: metaColor }]}>{formattedTime}</Text>
+          {isMine ? (
+            <CheckCheck
+              size={13}
+              color={message.readBy.length > 1 ? colors.brandPink : metaColor}
+            />
+          ) : null}
+        </View>
+      </View>
+    </View>
+  );
+});
+
+interface ChatThreadContentProps {
+  conversationTitle: string;
+  threadMessages: ChatMessage[];
+  currentUserId?: string;
+  draft: string;
+  onChangeDraft: (next: string) => void;
+  onSend: () => void;
+}
+
+function ChatThreadContent({
+  conversationTitle,
+  threadMessages,
+  currentUserId,
+  draft,
+  onChangeDraft,
+  onSend,
+}: ChatThreadContentProps) {
+  const insets = useSafeAreaInsets();
+  const { colors, isDark } = useTheme();
+  const keyboardAware = useKeyboardAware();
+  const keyboardVisible = keyboardAware?.keyboardVisible ?? false;
+  const refreshWorkspaceData = useAppStore((s) => s.refreshWorkspaceData);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const listRef = useRef<FlatList<ChatMessage>>(null);
+  const composerRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    haptics.light();
+    try {
+      await refreshWorkspaceData();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshWorkspaceData]);
+
+  useEffect(() => {
+    if (keyboardVisible && threadMessages.length > 0) {
+      const timer = setTimeout(() => {
+        listRef.current?.scrollToEnd({ animated: true });
+      }, 60);
+      return () => clearTimeout(timer);
+    }
+  }, [keyboardVisible, threadMessages.length]);
+
+  const handleSubmit = useCallback(() => {
+    onSend();
+    if (threadMessages.length > 0) {
+      requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
+    }
+  }, [onSend, threadMessages.length]);
+
+  const renderMessageItem = useCallback<ListRenderItem<ChatMessage>>(
+    ({ item }) => (
+      <ChatMessageBubble
+        message={item}
+        isMine={item.senderId === currentUserId}
+      />
+    ),
+    [currentUserId]
+  );
+
+  return (
+    <>
+      <View
+        style={[
+          styles.header,
+          {
+            backgroundColor: colors.background,
+            paddingTop: insets.top + 8,
+            paddingLeft: Math.max(16, insets.left + 8),
+            paddingRight: Math.max(16, insets.right + 8),
+          },
+        ]}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          onPress={() => safeBack()}
+          style={({ pressed }) => [styles.backBtn, pressed && styles.pressedScale]}
+        >
+          <ArrowLeft size={22} color={colors.textPrimary} />
+        </Pressable>
+        <View style={styles.flex}>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>
+            {conversationTitle}
+          </Text>
+          <Text style={[styles.sub, { color: colors.textSecondary }]}>
+            Encrypted Center Messaging
+          </Text>
+        </View>
+      </View>
+
+      <FlatList
+        ref={listRef}
+        style={[styles.flex, { backgroundColor: colors.background }]}
+        data={threadMessages}
+        keyExtractor={messageKeyExtractor}
+        initialNumToRender={16}
+        maxToRenderPerBatch={12}
+        windowSize={7}
+        removeClippedSubviews={Platform.OS === 'android'}
+        keyboardDismissMode="interactive"
+        keyboardShouldPersistTaps="handled"
+        bounces={Platform.OS === 'ios'}
+        alwaysBounceVertical={Platform.OS === 'ios'}
+        overScrollMode="auto"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={colors.brandPrimary}
+            colors={[colors.brandPrimary]}
+          />
+        }
+        contentContainerStyle={[
+          styles.listContent,
+          {
+            paddingLeft: Math.max(16, insets.left + 8),
+            paddingRight: Math.max(16, insets.right + 8),
+          },
+        ]}
+        onScrollBeginDrag={Keyboard.dismiss}
+        renderItem={renderMessageItem}
+      />
+
+      <View
+        testID="chat-composer-bar"
+        style={[
+          styles.composer,
+          {
+            paddingBottom: keyboardVisible ? 10 : Math.max(insets.bottom, 12),
+            paddingLeft: Math.max(16, insets.left + 8),
+            paddingRight: Math.max(16, insets.right + 8),
+            backgroundColor: isDark ? colors.surfaceDock : colors.glassFillElevated,
+            borderTopColor: colors.divider,
+          },
+        ]}
+      >
+        <TextInput
+          ref={composerRef}
+          nativeID="chat-message-composer"
+          testID="chat-composer-input"
+          value={draft}
+          onChangeText={onChangeDraft}
+          placeholder="Write a warm note…"
+          placeholderTextColor={colors.textMuted}
+          keyboardAppearance={isDark ? 'dark' : 'light'}
+          autoCapitalize="sentences"
+          returnKeyType="send"
+          blurOnSubmit={false}
+          onSubmitEditing={handleSubmit}
+          style={[styles.input, { color: colors.textPrimary }]}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Send message"
+          onPress={handleSubmit}
+          style={({ pressed }) => [
+            styles.sendBtn,
+            { backgroundColor: colors.brandPrimary },
+            pressed && styles.pressedScale,
+          ]}
+        >
+          <Send size={18} color={colors.textOnViolet} />
+        </Pressable>
+      </View>
+    </>
+  );
+}
 
 export default function ChatThreadScreen() {
   const { conversationId } = useLocalSearchParams<{ conversationId: string }>();
   const insets = useSafeAreaInsets();
-  const { tokens } = useTinyTheme();
-  const androidKeyboardHeight = useKeyboardBottomInset();
-  const { refreshing, onRefresh } = usePullToRefresh();
-  const listRef = useRef<FlatList<ChatMessage>>(null);
+  const { colors } = useTheme();
 
   const currentUser = useAppStore((s) => s.currentUser);
   const conversations = useAppStore((s) => s.conversations);
@@ -37,129 +272,62 @@ export default function ChatThreadScreen() {
 
   const [draft, setDraft] = useState('');
 
-  const conversation = conversations.find((c) => c.id === conversationId);
+  const candidateConversation = useMemo(
+    () => conversations.find((c) => c.id === conversationId),
+    [conversationId, conversations]
+  );
+  const conversation = canAccessConversation(currentUser, candidateConversation)
+    ? candidateConversation
+    : undefined;
   const threadMessages = useMemo(
-    () => messages.filter((m) => m.conversationId === conversationId),
-    [messages, conversationId]
+    () => (conversation ? messages.filter((m) => m.conversationId === conversation.id) : []),
+    [messages, conversation]
   );
 
-  const handleSend = () => {
-    if (!conversationId || !draft.trim()) return;
+  const handleSend = useCallback(() => {
+    if (!conversation || !conversationId || !draft.trim()) return;
     haptics.light();
     sendMessage(conversationId, draft);
     setDraft('');
-    requestAnimationFrame(() => {
-      listRef.current?.scrollToEnd({ animated: true });
-    });
-  };
+  }, [conversation, conversationId, draft, sendMessage]);
 
-  return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          onPress={() => router.back()}
-          style={styles.backBtn}
-        >
-          <ArrowLeft size={22} color={tokens.textPrimary} />
-        </Pressable>
-        <View style={styles.flex}>
-          <Text numberOfLines={1} style={[styles.title, { color: tokens.textPrimary }]}>
-            {conversation?.title ?? 'Conversation'}
-          </Text>
-          <Text style={[styles.sub, { color: tokens.textSecondary }]}>
-            Encrypted Center Messaging
-          </Text>
-        </View>
-      </View>
-
-      <FlatList<ChatMessage>
-        ref={listRef}
-        {...VERTICAL_SCROLL_PROPS}
-        {...getVerticalBounceProps(true)}
-        data={threadMessages}
-        keyExtractor={(m) => m.id}
-        style={styles.flex}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor={Accents.aqua}
-            colors={[Accents.aqua, Accents.coral]}
-          />
-        }
-        contentContainerStyle={styles.listContent}
-        renderItem={({ item }) => {
-          const isMine = item.senderId === currentUser?.id;
-          return (
-            <View style={[styles.bubbleWrap, isMine ? styles.alignEnd : styles.alignStart]}>
-              <GlassCard
-                tintColor={isMine ? 'rgba(255, 107, 91, 0.22)' : tokens.glassFillElevated}
-                style={styles.bubble}
-              >
-                {!isMine ? (
-                  <Text style={[styles.sender, { color: Accents.aqua }]}>{item.senderName}</Text>
-                ) : null}
-                <Text style={[styles.body, { color: tokens.textPrimary }]}>{item.body}</Text>
-                <View style={styles.metaRow}>
-                  <Text style={[styles.time, { color: tokens.textMuted }]}>
-                    {new Date(item.createdAt).toLocaleTimeString([], {
-                      hour: 'numeric',
-                      minute: '2-digit',
-                    })}
-                  </Text>
-                  {isMine ? (
-                    <CheckCheck
-                      size={13}
-                      color={item.readBy.length > 1 ? Accents.aqua : tokens.textMuted}
-                    />
-                  ) : null}
-                </View>
-              </GlassCard>
-            </View>
-          );
-        }}
-        ListEmptyComponent={
-          <EmptyState
-            title="Start a conversation"
-            subtitle="Send a note to teachers or families in this thread."
-          />
-        }
-      />
-
+  if (!conversation) {
+    return (
       <View
         style={[
-          styles.composer,
+          styles.flex,
           {
-            paddingBottom: Math.max(insets.bottom, 12) + androidKeyboardHeight,
-            backgroundColor: tokens.glassFillElevated,
-            borderTopColor: tokens.specularStart,
+            backgroundColor: colors.background,
+            paddingTop: insets.top + 16,
+            paddingBottom: insets.bottom + 24,
+            paddingLeft: Math.max(20, insets.left + 12),
+            paddingRight: Math.max(20, insets.right + 12),
+            gap: 16,
           },
         ]}
       >
-        <TextInput
-          value={draft}
-          onChangeText={setDraft}
-          placeholder="Write a warm note…"
-          placeholderTextColor={tokens.textMuted}
-          returnKeyType="send"
-          onSubmitEditing={handleSend}
-          style={[styles.input, { color: tokens.textPrimary }]}
+        <StatusBar style="auto" />
+        <EmptyState
+          variant="error"
+          title="Conversation unavailable"
+          subtitle="You do not have permission to view this thread."
         />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Send message"
-          onPress={handleSend}
-          style={styles.sendBtn}
-        >
-          <Send size={18} color="#FFF" />
-        </Pressable>
+        <GlassButton label="Return to Messages" onPress={() => safeBack()} />
       </View>
-    </KeyboardAvoidingView>
+    );
+  }
+
+  return (
+    <KeyboardAwareScreen scrollable={false} applyTopSafeArea={false}>
+      <ChatThreadContent
+        conversationTitle={conversation.title ?? 'Conversation'}
+        threadMessages={threadMessages}
+        currentUserId={currentUser?.id}
+        draft={draft}
+        onChangeDraft={setDraft}
+        onSend={handleSend}
+      />
+    </KeyboardAwareScreen>
   );
 }
 
@@ -175,11 +343,16 @@ const styles = StyleSheet.create({
   backBtn: { width: 44, height: 44, justifyContent: 'center' },
   title: { fontFamily: FontFamilies.bold, fontSize: 18 },
   sub: { fontFamily: FontFamilies.regular, fontSize: 12 },
-  listContent: { flexGrow: 1, padding: 16, gap: 10 },
+  listContent: { padding: 16, gap: 10 },
   bubbleWrap: { maxWidth: '84%' },
   alignEnd: { alignSelf: 'flex-end' },
   alignStart: { alignSelf: 'flex-start' },
-  bubble: { borderRadius: 22 },
+  bubble: {
+    borderRadius: 22,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
   sender: { fontFamily: FontFamilies.bold, fontSize: 12, marginBottom: 2 },
   body: { fontFamily: FontFamilies.regular, fontSize: 15, lineHeight: 20 },
   metaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4, marginTop: 4 },
@@ -202,8 +375,11 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: Radii.pill,
-    backgroundColor: Accents.coral,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  pressedScale: {
+    opacity: 0.78,
+    transform: [{ scale: 0.94 }],
   },
 });

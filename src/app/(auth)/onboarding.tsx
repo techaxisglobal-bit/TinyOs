@@ -1,14 +1,15 @@
 import * as LocalAuthentication from 'expo-local-authentication';
 import { router } from 'expo-router';
-import { Clock, Fingerprint, KeyRound, ShieldCheck } from 'lucide-react-native';
+import { Bell, Clock, Fingerprint, KeyRound, ShieldCheck } from 'lucide-react-native';
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
-import { Accents, FontFamilies, GlassButton, GlassCard, HorizontalChipRow, Radii, useTinyTheme } from '@/design-system';
+import { FontFamilies, GlassButton, GlassCard, Radii, useTheme } from '@/design-system';
 import { navigatePostAuth } from '@/lib/auth/navigation';
 import { haptics } from '@/lib/haptics';
+import { registerForPushNotificationsAsync } from '@/lib/notifications';
 import { useAppStore } from '@/stores/appStore';
 import { useAuthStore } from '@/stores/authStore';
 
@@ -21,7 +22,7 @@ const LOCK_WINDOWS = [
 
 export default function OnboardingScreen() {
   const { t } = useTranslation();
-  const { tokens } = useTinyTheme();
+  const { colors } = useTheme();
 
   const currentUser = useAppStore((s) => s.currentUser);
   const signConsent = useAppStore((s) => s.signConsent);
@@ -31,6 +32,18 @@ export default function OnboardingScreen() {
 
   const [biometricsOn, setBiometricsOn] = useState(currentUser?.biometricEnabled ?? false);
   const [agreed, setAgreed] = useState(Boolean(currentUser?.consentSignedAt));
+  const [alertsStatus, setAlertsStatus] = useState<string | null>(null);
+
+  const onEnableAlerts = async () => {
+    const res = await registerForPushNotificationsAsync(currentUser?.id);
+    if (res.status === 'granted') {
+      haptics.success();
+      setAlertsStatus(res.token ? 'Push alerts enabled on this device.' : res.reason ?? 'Alerts enabled.');
+    } else {
+      haptics.warning();
+      setAlertsStatus(res.reason ?? 'You can enable alerts later in Settings.');
+    }
+  };
 
   const onToggleBiometrics = async (next: boolean) => {
     if (next) {
@@ -59,31 +72,37 @@ export default function OnboardingScreen() {
     >
       <GlassCard elevated style={styles.card}>
         <View style={styles.row}>
-          <ShieldCheck size={24} color={Accents.aqua} />
-          <Text style={[styles.cardTitle, { color: tokens.textPrimary }]}>
+          <ShieldCheck size={24} color={colors.brandPrimaryText} />
+          <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>
             {t('auth.consentTitle')}
           </Text>
         </View>
-        <Text style={[styles.body, { color: tokens.textSecondary }]}>{t('auth.consentBody')}</Text>
+        <Text style={[styles.body, { color: colors.textSecondary }]}>{t('auth.consentBody')}</Text>
         <View style={styles.switchRow}>
-          <Text style={[styles.switchLabel, { color: tokens.textPrimary }]}>
+          <Text style={[styles.switchLabel, { color: colors.textPrimary }]}>
             {t('auth.consentAgree')}
           </Text>
-          <Switch testID="onboarding-consent-switch" value={agreed} onValueChange={setAgreed} />
+          <Switch
+            testID="onboarding-consent-switch"
+            value={agreed}
+            trackColor={{ true: colors.switchTrackTrue, false: colors.switchTrackFalse }}
+            onValueChange={setAgreed}
+          />
         </View>
       </GlassCard>
 
       <GlassCard style={styles.card}>
         <View style={styles.switchRow}>
           <View style={styles.row}>
-            <Fingerprint size={22} color={Accents.violet} />
-            <Text style={[styles.switchLabel, { color: tokens.textPrimary }]}>
+            <Fingerprint size={22} color={colors.brandPrimaryText} />
+            <Text style={[styles.switchLabel, { color: colors.textPrimary }]}>
               Quick Unlock with Face ID / Fingerprint
             </Text>
           </View>
           <Switch
             testID="onboarding-biometrics-switch"
             value={biometricsOn}
+            trackColor={{ true: colors.switchTrackTrue, false: colors.switchTrackFalse }}
             onValueChange={onToggleBiometrics}
           />
         </View>
@@ -91,20 +110,17 @@ export default function OnboardingScreen() {
         {biometricsOn ? (
           <View style={styles.lockWindowBlock}>
             <View style={styles.row}>
-              <Clock size={15} color={tokens.textSecondary} />
-              <Text style={[styles.lockLabel, { color: tokens.textSecondary }]}>
+              <Clock size={15} color={colors.textSecondary} />
+              <Text style={[styles.lockLabel, { color: colors.textSecondary }]}>
                 {t('authFlow.autoLockLabel')}
               </Text>
             </View>
-            <HorizontalChipRow
-              data={LOCK_WINDOWS}
-              keyExtractor={(opt) => String(opt.minutes)}
-              selectedKey={String(autoLockMinutes)}
-              accessibilityLabel={t('authFlow.autoLockLabel')}
-              renderChip={(opt) => {
+            <View style={styles.pillRow}>
+              {LOCK_WINDOWS.map((opt) => {
                 const active = autoLockMinutes === opt.minutes;
                 return (
                   <Pressable
+                    key={opt.minutes}
                     accessibilityRole="button"
                     onPress={() => {
                       haptics.selection();
@@ -113,31 +129,56 @@ export default function OnboardingScreen() {
                     style={[
                       styles.pill,
                       {
-                        backgroundColor: active ? Accents.violet : tokens.glassFill,
-                        borderColor: active ? Accents.violet : tokens.specularStart,
+                        backgroundColor: active ? colors.brandPrimary : colors.chipBg,
+                        borderColor: active ? colors.brandPrimary : colors.chipBorder,
                       },
                     ]}
                   >
-                    <Text style={[styles.pillText, { color: active ? '#FFF' : tokens.textPrimary }]}>
+                    <Text
+                      style={[
+                        styles.pillText,
+                        { color: active ? colors.textOnViolet : colors.textPrimary },
+                      ]}
+                    >
                       {opt.label}
                     </Text>
                   </Pressable>
                 );
-              }}
-            />
+              })}
+            </View>
           </View>
+        ) : null}
+      </GlassCard>
+
+      <GlassCard style={styles.card}>
+        <View style={styles.row}>
+          <Bell size={20} color={colors.brandPrimaryText} />
+          <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>
+            Daily Updates & Pickup Alerts
+          </Text>
+        </View>
+        <Text style={[styles.body, { color: colors.textSecondary }]}>
+          Get notified when your child checks in, receives a daily photo, or if a teacher messages you.
+        </Text>
+        <GlassButton
+          label={alertsStatus ? 'Alerts Configured' : 'Enable Push Alerts'}
+          variant="aqua"
+          onPress={onEnableAlerts}
+        />
+        {alertsStatus ? (
+          <Text style={[styles.lockLabel, { color: colors.statusSuccess }]}>{alertsStatus}</Text>
         ) : null}
       </GlassCard>
 
       {currentUser?.role === 'parent' ? (
         <GlassCard style={styles.card}>
           <View style={styles.row}>
-            <KeyRound size={20} color={Accents.coral} />
-            <Text style={[styles.cardTitle, { color: tokens.textPrimary }]}>
+            <KeyRound size={20} color={colors.brandPinkText} />
+            <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>
               {t('authFlow.kioskPinTitle')}
             </Text>
           </View>
-          <Text style={[styles.body, { color: tokens.textSecondary }]}>
+          <Text style={[styles.body, { color: colors.textSecondary }]}>
             {t('authFlow.kioskPinSub')}
           </Text>
           <GlassButton
@@ -173,6 +214,7 @@ const styles = StyleSheet.create({
   switchLabel: { flex: 1, fontFamily: FontFamilies.semibold, fontSize: 14 },
   lockWindowBlock: { gap: 8, paddingTop: 4 },
   lockLabel: { fontFamily: FontFamilies.medium, fontSize: 13 },
+  pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   pill: {
     minHeight: 44,
     paddingHorizontal: 14,

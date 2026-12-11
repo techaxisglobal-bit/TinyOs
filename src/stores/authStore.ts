@@ -4,7 +4,8 @@ import { authService } from '@/lib/auth/authService';
 import { mapAuthError, normalizeInviteCode } from '@/lib/auth/validation';
 import { DEMO_CHILDREN, DEMO_CLASSROOMS, DEMO_ORG, DEMO_SITES, DEMO_USERS } from '@/lib/demoSeed';
 import i18n from '@/lib/i18n';
-import { appStorage } from '@/lib/storage';
+import { queryClient } from '@/lib/queryClient';
+import { appStorage, clearSessionStorage } from '@/lib/storage';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import type {
   AppUser,
@@ -175,6 +176,10 @@ function buildDemoMembershipsForEmail(email: string): {
 }
 
 function syncUserToAppStore(user: AppUser, membership: Membership) {
+  if (!isSupabaseConfigured) {
+    useAppStore.getState().hydrateDemoData();
+  }
+
   const autoLockMinutes =
     Number(appStorage.getString(STORAGE_AUTO_LOCK_KEY) ?? '') || user.autoLockMinutes || 5;
   const hasKioskPin = appStorage.getString(STORAGE_KIOSK_PIN_KEY) === '1' || Boolean(user.hasKioskPin);
@@ -194,7 +199,7 @@ function syncUserToAppStore(user: AppUser, membership: Membership) {
   useAppStore.setState((state) => ({
     currentUser: syncedUser,
     isLocked: false,
-    activeChildId: membership.childIds[0] ?? state.children[0]?.id ?? null,
+    activeChildId: membership.childIds[0] ?? null,
     activeClassroomId: membership.classroomIds[0] ?? state.classrooms[0]?.id ?? null,
   }));
 }
@@ -285,6 +290,53 @@ interface AuthState {
   resetRateLimitForTest: () => void;
 }
 
+async function resolveMembershipsForAuth(params: {
+  userId?: string;
+  email: string;
+  fullName?: string;
+  isDemo: boolean;
+}): Promise<{ userBase: AppUser; memberships: Membership[] } | null> {
+  if (params.isDemo || !isSupabaseConfigured || !params.userId) {
+    return buildDemoMembershipsForEmail(params.email);
+  }
+
+  const authoritative = await authService.fetchAuthoritativeMemberships(params.userId);
+  if (!authoritative || authoritative.memberships.length === 0) {
+    return null;
+  }
+
+  const profile = authoritative.profile;
+  const primary = authoritative.memberships[0];
+  const rawPrefs = (profile?.notification_preferences as Record<string, unknown> | null) ?? {};
+  const userBase: AppUser = {
+    id: params.userId,
+    organizationId: profile?.organization_id ?? primary.organizationId,
+    email: profile?.email ?? params.email,
+    fullName: profile?.full_name ?? params.fullName ?? params.email.split('@')[0] ?? 'TinyOs Member',
+    phone: profile?.phone ?? undefined,
+    role: primary.role,
+    assignedClassroomIds: primary.classroomIds,
+    childIds: primary.childIds,
+    locale: profile?.locale === 'es' ? 'es' : 'en',
+    biometricEnabled: Boolean(profile?.biometric_enabled),
+    autoLockMinutes: profile?.auto_lock_minutes ?? 5,
+    consentSignedAt: authoritative.consentSignedAt,
+    quietHoursStart: profile?.quiet_hours_start ?? '21:00',
+    quietHoursEnd: profile?.quiet_hours_end ?? '07:00',
+    notificationPreferences: {
+      push: rawPrefs.push !== false,
+      email: rawPrefs.email !== false,
+      sms: Boolean(rawPrefs.sms),
+      emergencyBypass: rawPrefs.emergency_bypass !== false,
+    },
+  };
+
+  return {
+    userBase,
+    memberships: authoritative.memberships,
+  };
+}
+
 const savedAutoLock = Number(appStorage.getString(STORAGE_AUTO_LOCK_KEY) ?? '5');
 const initialAutoLock = Number.isFinite(savedAutoLock) && savedAutoLock >= 0 ? savedAutoLock : 5;
 
@@ -351,7 +403,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         }
       }
 
-      const { userBase, memberships } = buildDemoMembershipsForEmail(email);
+      const resolved = await resolveMembershipsForAuth({
+        userId: res.user?.id,
+        email,
+        fullName: (res.user?.user_metadata?.full_name as string | undefined) ?? undefined,
+        isDemo: res.demo,
+      });
+      if (!resolved) {
+        await authService.signOut();
+        return {
+          ok: false,
+          error: 'This account does not have an active workspace role yet. Accept an invite or ask your center owner.',
+        };
+      }
+      const { userBase, memberships } = resolved;
 
       if (memberships.length > 1) {
         set({
@@ -421,17 +486,70 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return { ok: false, error: "You're offline. Reconnect to sign in." };
     }
     try {
-      if (provider === 'apple') {
-        await authService.signInWithApple();
-      } else {
-        await authService.signInWithGoogle();
+      const oauthRes =
+        provider === 'apple'
+          ? await authService.signInWithApple()
+          : await authService.signInWithGoogle();
+
+      if (oauthRes.demo) {
+        const { userBase, memberships } = buildDemoMembershipsForEmail('parent@demo.tinyos');
+        const primary = memberships[0];
+        syncUserToAppStore(userBase, primary);
+        set({
+          status: 'authenticated',
+          pendingUser: userBase,
+          memberships,
+          activeMembership: primary,
+          signOutReason: null,
+        });
+        return { ok: true, next: 'authenticated' };
       }
-      const { userBase, memberships } = buildDemoMembershipsForEmail('parent@demo.tinyos');
+
+      const mfa = await authService.checkAdminMfaRequired();
+      if (mfa.required && mfa.factorId) {
+        set({
+          status: 'mfa_required',
+          mfaFactorId: mfa.factorId,
+          failedAttempts: 0,
+          lockoutUntil: null,
+        });
+        return { ok: true, next: 'mfa_required' };
+      }
+
+      const authEmail =
+        ('email' in oauthRes ? oauthRes.email : undefined) ??
+        oauthRes.user?.email ??
+        '';
+      const authFullName =
+        ('fullName' in oauthRes ? oauthRes.fullName : undefined) ??
+        (oauthRes.user?.user_metadata?.full_name as string | undefined) ??
+        'TinyOs Member';
+
+      const resolved = await resolveMembershipsForAuth({
+        userId: oauthRes.user?.id,
+        email: authEmail,
+        fullName: authFullName,
+        isDemo: oauthRes.demo,
+      });
+      if (!resolved) {
+        await authService.signOut();
+        return {
+          ok: false,
+          error: 'No active center membership is linked to this account yet. Use your invite code to join.',
+        };
+      }
+      const { userBase, memberships } = resolved;
+      const hydratedUser: AppUser = {
+        ...userBase,
+        id: oauthRes.user?.id ?? userBase.id,
+        email: authEmail || userBase.email,
+        fullName: authFullName || userBase.fullName,
+      };
       const primary = memberships[0];
-      syncUserToAppStore(userBase, primary);
+      syncUserToAppStore(hydratedUser, primary);
       set({
         status: 'authenticated',
-        pendingUser: userBase,
+        pendingUser: hydratedUser,
         memberships,
         activeMembership: primary,
         signOutReason: null,
@@ -447,7 +565,22 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (!factorId) return { ok: false, error: 'MFA session not initialized' };
     try {
       await authService.verifyTotpCode(factorId, code);
-      const { userBase, memberships } = buildDemoMembershipsForEmail('admin@demo.tinyos');
+      const resolved = isSupabaseConfigured
+        ? await (async () => {
+            const { data } = await supabase.auth.getUser();
+            if (!data.user) return null;
+            return resolveMembershipsForAuth({
+              userId: data.user.id,
+              email: data.user.email ?? '',
+              fullName: (data.user.user_metadata?.full_name as string | undefined) ?? undefined,
+              isDemo: false,
+            });
+          })()
+        : buildDemoMembershipsForEmail('admin@demo.tinyos');
+      if (!resolved) {
+        return { ok: false, error: 'Account membership could not be loaded.' };
+      }
+      const { userBase, memberships } = resolved;
       const primary = memberships[0];
       syncUserToAppStore(userBase, primary);
       set({
@@ -524,6 +657,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const wizard = get().pendingWizard;
     if (!wizard) {
       return { ok: false, error: 'Center registration details missing. Please start again.' };
+    }
+    if (!isSupabaseConfigured) {
+      useAppStore.getState().hydrateDemoData();
     }
 
     try {
@@ -658,16 +794,34 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return true;
     }
 
-    const pendingUser = get().pendingUser ?? DEMO_USERS.parent;
-    const memberships = get().memberships.length
-      ? get().memberships
-      : buildDemoMembershipsForEmail(pendingUser.email).memberships;
+    const pendingUser = get().pendingUser;
+    let resolvedUser = pendingUser ?? DEMO_USERS.parent;
+    let memberships = get().memberships;
+
+    if (isSupabaseConfigured) {
+      const { data } = await supabase.auth.getUser();
+      if (!data.user) return false;
+      const resolved = await resolveMembershipsForAuth({
+        userId: data.user.id,
+        email: data.user.email ?? resolvedUser.email,
+        fullName: (data.user.user_metadata?.full_name as string | undefined) ?? undefined,
+        isDemo: false,
+      });
+      if (!resolved) return false;
+      resolvedUser = resolved.userBase;
+      memberships = resolved.memberships;
+    } else if (!memberships.length) {
+      const fallback = buildDemoMembershipsForEmail(resolvedUser.email);
+      resolvedUser = fallback.userBase;
+      memberships = fallback.memberships;
+    }
 
     const primary = memberships[0];
-    syncUserToAppStore(pendingUser, primary);
+    syncUserToAppStore(resolvedUser, primary);
     set({
       status: 'authenticated',
       pendingVerificationEmail: null,
+      pendingUser: resolvedUser,
       activeMembership: primary,
       memberships,
     });
@@ -720,10 +874,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const code = normalizeInviteCode(input.code);
     try {
       if (isSupabaseConfigured) {
+        let oauthEmail = input.email;
+        let oauthName = input.fullName;
         if (input.provider === 'apple') {
-          await authService.signInWithApple();
+          const appleRes = await authService.signInWithApple();
+          if (!appleRes.demo) {
+            oauthEmail = appleRes.email ?? oauthEmail;
+            oauthName = appleRes.fullName ?? oauthName;
+          }
         } else if (input.provider === 'google') {
-          await authService.signInWithGoogle();
+          const googleRes = await authService.signInWithGoogle();
+          if (!googleRes.demo) {
+            oauthEmail = googleRes.email ?? oauthEmail;
+            oauthName = googleRes.fullName ?? oauthName;
+          }
         } else if (input.password) {
           const signUpRes = await authService.signUpWithEmail(input.email, input.password, input.fullName);
           if (signUpRes.needsEmailVerification) {
@@ -733,22 +897,28 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         }
         const redeemed = await authService.redeemInvite(code, input.childNameConfirmation);
         const role = (redeemed?.role ?? 'parent') as UserRole;
-        const { userBase, memberships } = buildDemoMembershipsForEmail(input.email);
-        const updatedMembership: Membership = {
-          ...memberships[0],
-          organizationId: redeemed?.organizationId ?? DEMO_ORG.id,
-          role,
-        };
-        const updatedUser: AppUser = { ...userBase, fullName: input.fullName, role };
-        syncUserToAppStore(updatedUser, updatedMembership);
+        const { data: userData } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+        const resolved = userData.user
+          ? await resolveMembershipsForAuth({
+              userId: userData.user.id,
+              email: oauthEmail,
+              fullName: oauthName,
+              isDemo: false,
+            })
+          : null;
+        if (!resolved) {
+          return { ok: false, error: 'Membership activation pending. Please sign in again.' };
+        }
+        const primary = resolved.memberships.find((m) => m.role === role) ?? resolved.memberships[0];
+        syncUserToAppStore(resolved.userBase, primary);
         set({
           status: 'authenticated',
-          pendingUser: updatedUser,
-          memberships: [updatedMembership],
-          activeMembership: updatedMembership,
+          pendingUser: resolved.userBase,
+          memberships: resolved.memberships,
+          activeMembership: primary,
           signOutReason: null,
         });
-        return { ok: true, needsVerification: false, role };
+        return { ok: true, needsVerification: false, role: primary.role };
       }
 
       const preview = await get().lookupInvite(code);
@@ -832,6 +1002,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   createInvite: async (input) => {
+    const activeRole = useAppStore.getState().currentUser?.role ?? get().activeMembership?.role;
+    if (activeRole && activeRole !== 'director') {
+      throw new Error('Only center administrators can create invitations.');
+    }
     const orgId = useAppStore.getState().organization.id;
     if (isSupabaseConfigured) {
       const res = await authService.createInvite({
@@ -888,6 +1062,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   revokeInvite: async (inviteId) => {
+    const activeRole = useAppStore.getState().currentUser?.role ?? get().activeMembership?.role;
+    if (activeRole && activeRole !== 'director') {
+      throw new Error('Only center administrators can revoke invitations.');
+    }
     if (isSupabaseConfigured) {
       await authService.revokeInvite(inviteId);
     }
@@ -900,6 +1078,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   saveParentKioskPin: async (pin) => {
+    const activeUser = useAppStore.getState().currentUser;
+    if (activeUser && activeUser.role !== 'parent') {
+      throw new Error('Only parent accounts can configure a tablet pickup PIN.');
+    }
     await authService.saveParentKioskPin(pin);
     appStorage.set(STORAGE_KIOSK_PIN_KEY, '1');
     set({ hasKioskPin: true });
@@ -938,16 +1120,23 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   signOut: async (reason = 'user') => {
     await authService.signOut();
-    useAppStore.setState({ currentUser: null, isLocked: false });
+    clearSessionStorage();
+    queryClient.clear();
+    useAppStore.getState().resetSessionData();
     set({
       status: 'signed_out',
       signOutReason: reason,
       pendingUser: null,
       activeMembership: null,
       memberships: [],
+      pendingDeepLink: null,
+      pendingWizard: null,
       mfaFactorId: null,
       pendingVerificationEmail: null,
       lastBackgroundAt: null,
+      hasKioskPin: false,
+      autoLockMinutes: 5,
+      invites: isSupabaseConfigured ? [] : SEED_INVITES,
     });
   },
 

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
-import { Accents, FontFamilies, GlassCard, useTinyTheme } from '@/design-system';
+import { FontFamilies, GlassCard, useTheme } from '@/design-system';
 import { navigatePostAuth } from '@/lib/auth/navigation';
 import { haptics } from '@/lib/haptics';
 import type { Membership } from '@/lib/types/domain';
@@ -12,7 +12,7 @@ import { useAuthStore } from '@/stores/authStore';
 
 export default function RolePickerScreen() {
   const { t } = useTranslation();
-  const { tokens } = useTinyTheme();
+  const { colors } = useTheme();
   const memberships = useAuthStore((s) => s.memberships);
   const selectMembership = useAuthStore((s) => s.selectMembership);
 
@@ -32,16 +32,8 @@ export default function RolePickerScreen() {
         {memberships.map((m) => {
           const isTeacher = m.role === 'teacher';
           const isDirector = m.role === 'director';
-          const bg = isDirector
-            ? Accents.violetSoft
-            : isTeacher
-              ? Accents.aquaSoft
-              : Accents.coralSoft;
-          const color = isDirector
-            ? Accents.violet
-            : isTeacher
-              ? Accents.aqua
-              : Accents.coral;
+          const bg = isDirector || isTeacher ? colors.surfaceTintedLavender : colors.surfaceTintedBlush;
+          const color = isDirector || isTeacher ? colors.brandPrimaryText : colors.brandPinkText;
           const Icon = isDirector ? Building2 : isTeacher ? Users : Baby;
 
           return (
@@ -57,14 +49,14 @@ export default function RolePickerScreen() {
                   <Icon size={22} color={color} />
                 </View>
                 <View style={styles.info}>
-                  <Text style={[styles.roleName, { color: tokens.textPrimary }]}>
+                  <Text style={[styles.roleName, { color: colors.textPrimary }]}>
                     {t(`roles.${m.role}`)}
                   </Text>
-                  <Text style={[styles.orgName, { color: tokens.textSecondary }]}>
+                  <Text style={[styles.orgName, { color: colors.textSecondary }]}>
                     {m.organizationName}
                   </Text>
                 </View>
-                <ArrowRight size={18} color={tokens.textMuted} />
+                <ArrowRight size={18} color={colors.textMuted} />
               </View>
             </GlassCard>
           );

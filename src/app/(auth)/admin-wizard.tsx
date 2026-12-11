@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
-import { Accents, FontFamilies, GlassButton, GlassCard, GlassInput, HorizontalChipRow, Radii, useTinyTheme } from '@/design-system';
+import { FontFamilies, GlassButton, GlassCard, GlassInput, type GlassInputHandle, Radii, useTheme } from '@/design-system';
 import { navigatePostAuth } from '@/lib/auth/navigation';
 import { wizardClassroomSchema } from '@/lib/auth/validation';
 import { haptics } from '@/lib/haptics';
@@ -19,7 +19,7 @@ const AGE_GROUPS: { key: Classroom['ageGroup']; label: string; defaultRatio: str
 
 export default function AdminWizardScreen() {
   const { t } = useTranslation();
-  const { tokens } = useTinyTheme();
+  const { colors } = useTheme();
   const completeAdminWizard = useAuthStore((s) => s.completeAdminWizard);
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -28,11 +28,22 @@ export default function AdminWizardScreen() {
   const [capacity, setCapacity] = useState('12');
   const [ratio, setRatio] = useState('6');
   const [staffEmail, setStaffEmail] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [classroomNameError, setClassroomNameError] = useState<string | null>(null);
+  const [capacityError, setCapacityError] = useState<string | null>(null);
+  const [ratioError, setRatioError] = useState<string | null>(null);
+  const [staffEmailError, setStaffEmailError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  const classroomNameRef = useRef<GlassInputHandle>(null);
+  const capacityRef = useRef<GlassInputHandle>(null);
+  const ratioRef = useRef<GlassInputHandle>(null);
+  const staffEmailRef = useRef<GlassInputHandle>(null);
+
   const handleBack = () => {
-    setError(null);
+    setClassroomNameError(null);
+    setCapacityError(null);
+    setRatioError(null);
+    setStaffEmailError(null);
     if (step > 1) {
       setStep((prev) => (prev - 1) as 1 | 2 | 3);
       return;
@@ -40,10 +51,10 @@ export default function AdminWizardScreen() {
   };
 
   const nextFromStep1 = () => {
-    setError(null);
+    setClassroomNameError(null);
     if (classroomName.trim().length < 2) {
       haptics.error();
-      setError('Enter a friendly classroom name (e.g. Seedlings).');
+      setClassroomNameError('Enter a friendly classroom name (e.g. Seedlings).');
       return;
     }
     haptics.light();
@@ -51,7 +62,8 @@ export default function AdminWizardScreen() {
   };
 
   const nextFromStep2 = () => {
-    setError(null);
+    setCapacityError(null);
+    setRatioError(null);
     const parsed = wizardClassroomSchema.safeParse({
       classroomName,
       ageGroup,
@@ -60,7 +72,13 @@ export default function AdminWizardScreen() {
     });
     if (!parsed.success) {
       haptics.error();
-      setError(parsed.error.issues[0]?.message ?? 'Check capacity and ratio values.');
+      const firstIssue = parsed.error.issues[0];
+      const msg = firstIssue?.message ?? 'Check capacity and ratio values.';
+      if (firstIssue?.path[0] === 'capacity') {
+        setCapacityError(msg);
+      } else {
+        setRatioError(msg);
+      }
       return;
     }
     haptics.light();
@@ -68,7 +86,7 @@ export default function AdminWizardScreen() {
   };
 
   const finishWizard = async (skipStaff = false) => {
-    setError(null);
+    setStaffEmailError(null);
     setLoading(true);
     try {
       const res = await completeAdminWizard({
@@ -80,7 +98,7 @@ export default function AdminWizardScreen() {
       });
       if (!res.ok) {
         haptics.error();
-        setError(res.error ?? 'Could not finish center setup');
+        setStaffEmailError(res.error ?? 'Could not finish center setup');
         return;
       }
       haptics.success();
@@ -107,23 +125,29 @@ export default function AdminWizardScreen() {
       {step === 1 ? (
         <GlassCard elevated style={styles.card}>
           <GlassInput
+            ref={classroomNameRef}
+            name="wizard-room-name"
             testID="wizard-room-name-input"
             label="First Classroom Name"
             value={classroomName}
-            onChangeText={setClassroomName}
+            onChangeText={(next) => {
+              setClassroomName(next);
+              setClassroomNameError(null);
+            }}
+            autoCapitalize="words"
+            autoComplete="off"
+            returnKeyType="next"
+            onSubmitEditing={nextFromStep1}
             placeholder="Seedlings, Sprouts, Sunbeam Room…"
-            error={error ?? undefined}
+            error={classroomNameError ?? undefined}
           />
-          <Text style={[styles.label, { color: tokens.textSecondary }]}>Age Group</Text>
-          <HorizontalChipRow
-            data={AGE_GROUPS}
-            keyExtractor={(g) => g.key}
-            selectedKey={ageGroup}
-            accessibilityLabel="Age group"
-            renderChip={(g) => {
+          <Text style={[styles.label, { color: colors.textSecondary }]}>Age Group</Text>
+          <View style={styles.pillRow}>
+            {AGE_GROUPS.map((g) => {
               const active = ageGroup === g.key;
               return (
                 <Pressable
+                  key={g.key}
                   accessibilityRole="button"
                   onPress={() => {
                     haptics.selection();
@@ -134,18 +158,23 @@ export default function AdminWizardScreen() {
                   style={[
                     styles.pill,
                     {
-                      backgroundColor: active ? Accents.coral : tokens.glassFill,
-                      borderColor: active ? Accents.coral : tokens.specularStart,
+                      backgroundColor: active ? colors.brandPrimary : colors.chipBg,
+                      borderColor: active ? colors.brandPrimary : colors.chipBorder,
                     },
                   ]}
                 >
-                  <Text style={[styles.pillText, { color: active ? '#FFF' : tokens.textPrimary }]}>
+                  <Text
+                    style={[
+                      styles.pillText,
+                      { color: active ? colors.textOnViolet : colors.textPrimary },
+                    ]}
+                  >
                     {g.label}
                   </Text>
                 </Pressable>
               );
-            }}
-          />
+            })}
+          </View>
           <GlassButton testID="wizard-next-1" label="Continue" onPress={nextFromStep1} />
         </GlassCard>
       ) : null}
@@ -153,22 +182,38 @@ export default function AdminWizardScreen() {
       {step === 2 ? (
         <GlassCard elevated style={styles.card}>
           <GlassInput
+            ref={capacityRef}
+            name="wizard-capacity"
             testID="wizard-capacity-input"
             label="Maximum Room Capacity"
             value={capacity}
-            onChangeText={setCapacity}
+            onChangeText={(next) => {
+              setCapacity(next);
+              setCapacityError(null);
+            }}
             keyboardType="number-pad"
+            returnKeyType="next"
+            blurOnSubmit={false}
+            onSubmitEditing={() => ratioRef.current?.focus()}
             placeholder="12"
+            error={capacityError ?? undefined}
           />
           <GlassInput
+            ref={ratioRef}
+            name="wizard-ratio"
             testID="wizard-ratio-input"
             label="Children per Staff Member (Ratio)"
             value={ratio}
-            onChangeText={setRatio}
+            onChangeText={(next) => {
+              setRatio(next);
+              setRatioError(null);
+            }}
             keyboardType="number-pad"
+            returnKeyType="done"
+            onSubmitEditing={nextFromStep2}
             placeholder="6"
             helperText={`Live ratio alert triggers above ${ratio || '6'}:1 in ${classroomName}`}
-            error={error ?? undefined}
+            error={ratioError ?? undefined}
           />
           <GlassButton testID="wizard-next-2" label="Continue" onPress={nextFromStep2} />
         </GlassCard>
@@ -177,14 +222,26 @@ export default function AdminWizardScreen() {
       {step === 3 ? (
         <GlassCard elevated style={styles.card}>
           <GlassInput
+            ref={staffEmailRef}
+            name="wizard-staff-email"
             testID="wizard-staff-email-input"
             label="Lead Teacher Email (Optional)"
             value={staffEmail}
-            onChangeText={setStaffEmail}
+            onChangeText={(next) => {
+              setStaffEmail(next);
+              setStaffEmailError(null);
+            }}
             keyboardType="email-address"
             autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="email"
+            textContentType="emailAddress"
+            returnKeyType="done"
+            onSubmitEditing={() => {
+              void finishWizard(false);
+            }}
             placeholder="elena@yourcenter.org"
-            error={error ?? undefined}
+            error={staffEmailError ?? undefined}
           />
           <GlassButton
             testID="wizard-finish-btn"
@@ -208,6 +265,7 @@ export default function AdminWizardScreen() {
 const styles = StyleSheet.create({
   card: { gap: 14 },
   label: { fontFamily: FontFamilies.medium, fontSize: 13, paddingHorizontal: 4 },
+  pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   pill: {
     minHeight: 44,
     paddingHorizontal: 14,

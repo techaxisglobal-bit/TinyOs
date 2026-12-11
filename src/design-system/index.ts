@@ -1,5 +1,8 @@
 export * from './tokens';
-export * from './theme/useTinyTheme';
+export * from './theme/useTheme';
+export * from './theme/useTabBarSpacing';
+export * from './theme/KeyboardAwareContext';
+export { useTinyTheme } from './theme/useTinyTheme';
 export * from './components/AuroraBackground';
 export * from './components/GlassCard';
 export * from './components/GlassButton';
@@ -11,5 +14,10 @@ export * from './components/TimelineItem';
 export * from './components/PaymentRipple';
 export * from './components/SkeletonShimmer';
 export * from './components/EmptyState';
-export * from './components/HorizontalChipRow';
-
+export * from './components/CloudIllustrations';
+export * from './components/LavenderPrimitives';
+export * from './components/ProgressVisuals';
+export * from './components/ConfettiOverlay';
+export * from './components/LavenderCharts';
+export * from './components/CloudOverlayUI';
+export * from './components/HorizontalChipScroller';

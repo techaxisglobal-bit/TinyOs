@@ -1,0 +1,253 @@
+import { canonicalizeRoute } from '@/lib/auth/deepLinks';
+import type {
+  ActivityLog,
+  AppNotification,
+  AppUser,
+  Child,
+  Classroom,
+  Conversation,
+  Invoice,
+  UserRole,
+} from '@/lib/types/domain';
+
+export type RouteGroupName = '(parent)' | '(teacher)' | '(center)';
+
+export const ROLE_TO_ROUTE_GROUP: Record<UserRole, RouteGroupName> = {
+  parent: '(parent)',
+  teacher: '(teacher)',
+  director: '(center)',
+};
+
+export const ROLE_ROUTE_MATRIX: {
+  pattern: string;
+  roles: UserRole[];
+  description: string;
+}[] = [
+  { pattern: '/(parent)/*', roles: ['parent'], description: 'Parent tabs (Home, Learn, Progress, Messages, Family)' },
+  { pattern: '/calendar', roles: ['parent'], description: 'Family calendar & conference RSVPs' },
+  { pattern: '/gallery', roles: ['parent'], description: 'Family classroom & artwork gallery' },
+  { pattern: '/billing', roles: ['parent'], description: 'Family tuition invoices & Stripe payments' },
+  { pattern: '/(auth)/kiosk-pin', roles: ['parent'], description: 'Parent tablet check-in PIN setup' },
+  { pattern: '/(teacher)/*', roles: ['teacher'], description: 'Teacher tabs (Roster, Learn, Observe, Messages, Planner)' },
+  { pattern: '/kiosk', roles: ['teacher', 'director'], description: 'Classroom check-in / pickup kiosk' },
+  { pattern: '/(center)/*', roles: ['director'], description: 'Center Admin tabs (Overview, Users, Classes, Analytics, System)' },
+  { pattern: '/attendance', roles: ['director'], description: 'Center-wide attendance & CSV enrollment import' },
+  { pattern: '/director-billing', roles: ['director'], description: 'Center tuition ledger, fee plans & invoice creation' },
+  { pattern: '/director-messages', roles: ['director'], description: 'Center-wide announcements & threads' },
+  { pattern: '/invites', roles: ['director'], description: 'Staff & parent invitation management' },
+  { pattern: '/child/[childId]', roles: ['parent', 'teacher', 'director'], description: 'Scoped child profile (own child / assigned room / center)' },
+  { pattern: '/activity/[activityId]', roles: ['parent', 'teacher', 'director'], description: 'Interactive learning activity card' },
+  { pattern: '/media/[mediaId]', roles: ['parent', 'teacher', 'director'], description: 'Scoped classroom photo viewer' },
+  { pattern: '/chat/[conversationId]', roles: ['parent', 'teacher', 'director'], description: 'Participant-scoped conversation thread' },
+  { pattern: '/notifications', roles: ['parent', 'teacher', 'director'], description: 'Role-filtered notification center' },
+  { pattern: '/settings', roles: ['parent', 'teacher', 'director'], description: 'Profile, appearance & role-scoped security' },
+];
+
+const PARENT_ONLY_ROOTS = new Set(['(parent)', 'calendar', 'gallery', 'billing']);
+const TEACHER_ONLY_ROOTS = new Set(['(teacher)']);
+const CENTER_ONLY_ROOTS = new Set(['(center)', '(director)', 'attendance', 'director-billing', 'director-messages', 'invites']);
+const STAFF_ONLY_ROOTS = new Set(['kiosk']);
+const SHARED_PROTECTED_ROOTS = new Set(['child', 'activity', 'media', 'chat', 'notifications', 'settings']);
+
+/** All protected top-level Expo Router segments requiring an authenticated session. */
+export const ALL_PROTECTED_SEGMENTS = new Set<string>([
+  ...PARENT_ONLY_ROOTS,
+  ...TEACHER_ONLY_ROOTS,
+  ...CENTER_ONLY_ROOTS,
+  ...STAFF_ONLY_ROOTS,
+  ...SHARED_PROTECTED_ROOTS,
+]);
+
+/** Checks whether `role` is permitted to open `rawPath` (after canonicalization). */
+export function canAccessRoute(role: UserRole, rawPath: string): boolean {
+  const canonical = canonicalizeRoute(rawPath).split('?')[0].split('#')[0];
+  if (!canonical || canonical === '/') return false;
+
+  if (canonical === '/(auth)/kiosk-pin') {
+    return role === 'parent';
+  }
+  if (canonical.startsWith('/(auth)') || canonical.startsWith('/join')) {
+    return true;
+  }
+
+  const firstSegment = canonical.replace(/^\/+/, '').split('/')[0] ?? '';
+  if (!firstSegment) return false;
+
+  if (PARENT_ONLY_ROOTS.has(firstSegment)) {
+    return role === 'parent';
+  }
+  if (TEACHER_ONLY_ROOTS.has(firstSegment)) {
+    return role === 'teacher';
+  }
+  if (CENTER_ONLY_ROOTS.has(firstSegment)) {
+    return role === 'director';
+  }
+  if (STAFF_ONLY_ROOTS.has(firstSegment)) {
+    return role === 'teacher' || role === 'director';
+  }
+  if (SHARED_PROTECTED_ROOTS.has(firstSegment)) {
+    return true;
+  }
+  return false;
+}
+
+/** Validates whether a pending deep link target is valid and allowed for `role` after login. */
+export function canAccessPendingDeepLink(role: UserRole, rawPath: string | null | undefined): boolean {
+  if (!rawPath) return false;
+  const canonical = canonicalizeRoute(rawPath).split('?')[0].split('#')[0];
+  if (!canonical || canonical === '/' || (canonical.startsWith('/(auth)') && canonical !== '/(auth)/kiosk-pin')) {
+    return false;
+  }
+  return canAccessRoute(role, canonical);
+}
+
+/** Scopes classrooms visible to staff; parents cannot view classroom management lists. */
+export function getAccessibleClassrooms(user: AppUser | null, classrooms: Classroom[]): Classroom[] {
+  if (!user) return [];
+  if (user.role === 'director') {
+    return classrooms.filter((c) => c.organizationId === user.organizationId);
+  }
+  if (user.role === 'teacher') {
+    return classrooms.filter(
+      (c) => c.organizationId === user.organizationId && user.assignedClassroomIds.includes(c.id)
+    );
+  }
+  return [];
+}
+
+/** Checks if `user` can access a specific classroom by role & org/assignment scope. */
+export function canAccessClassroom(user: AppUser | null, classroomId: string | null | undefined): boolean {
+  if (!user || !classroomId) return false;
+  if (user.role === 'director') return true;
+  if (user.role === 'teacher') {
+    return user.assignedClassroomIds.includes(classroomId);
+  }
+  return false;
+}
+
+/** Checks if `user` can read a child's record & care logs. */
+export function canAccessChild(
+  user: AppUser | null,
+  child: Pick<Child, 'id' | 'organizationId' | 'classroomId' | 'guardianIds'> | null | undefined
+): boolean {
+  if (!user || !child || child.organizationId !== user.organizationId) return false;
+  if (user.role === 'director') return true;
+  if (user.role === 'teacher') {
+    return user.assignedClassroomIds.includes(child.classroomId);
+  }
+  return user.childIds.includes(child.id) || child.guardianIds.includes(user.id);
+}
+
+/** Checks if `user` can view a classroom daily log / photo media item. */
+export function canAccessActivityLog(
+  user: AppUser | null,
+  log: Pick<ActivityLog, 'organizationId' | 'classroomId' | 'childId'> | null | undefined,
+  children: Child[]
+): boolean {
+  if (!user || !log || log.organizationId !== user.organizationId) return false;
+  if (user.role === 'director') return true;
+  if (user.role === 'teacher') {
+    return user.assignedClassroomIds.includes(log.classroomId);
+  }
+  return (
+    user.childIds.includes(log.childId) ||
+    children.some((c) => c.id === log.childId && c.guardianIds.includes(user.id))
+  );
+}
+
+/** Checks if `user` can read/send messages in a conversation thread. */
+export function canAccessConversation(
+  user: AppUser | null,
+  conversation: Pick<Conversation, 'organizationId' | 'classroomId' | 'participantIds'> | null | undefined
+): boolean {
+  if (!user || !conversation || conversation.organizationId !== user.organizationId) return false;
+  if (user.role === 'director') return true;
+  if (conversation.participantIds.includes(user.id)) return true;
+  if (user.role === 'teacher' && conversation.classroomId) {
+    return user.assignedClassroomIds.includes(conversation.classroomId);
+  }
+  return false;
+}
+
+/** Checks if `user` can view or pay an invoice (teachers are strictly denied billing access). */
+export function canAccessInvoice(
+  user: AppUser | null,
+  invoice: Pick<Invoice, 'organizationId' | 'guardianUserId' | 'childId'> | null | undefined
+): boolean {
+  if (!user || !invoice || invoice.organizationId !== user.organizationId) return false;
+  if (user.role === 'director') return true;
+  if (user.role === 'teacher') return false;
+  return invoice.guardianUserId === user.id || user.childIds.includes(invoice.childId);
+}
+
+/** Filters inbox notifications so no role receives alerts or links intended for another role. */
+export function filterNotificationsForUser(
+  user: AppUser | null,
+  notifications: AppNotification[]
+): AppNotification[] {
+  if (!user) return [];
+  return notifications.filter((item) => {
+    const matchesTarget = item.roleTarget === 'all' || item.roleTarget === user.role;
+    if (!matchesTarget) return false;
+    if (item.route) {
+      return canAccessRoute(user.role, item.route);
+    }
+    return true;
+  });
+}
+
+export type PrivilegedAction =
+  | 'manage_organization'
+  | 'manage_invites'
+  | 'manage_users'
+  | 'manage_classrooms'
+  | 'import_children'
+  | 'create_fee_plan'
+  | 'create_invoice'
+  | 'pay_invoice'
+  | 'toggle_autopay'
+  | 'attendance_write'
+  | 'report_absence'
+  | 'activity_log_write'
+  | 'acknowledge_incident'
+  | 'post_announcement'
+  | 'manage_pickups'
+  | 'send_message'
+  | 'curriculum_create'
+  | 'curriculum_assign'
+  | 'curriculum_complete'
+  | 'calendar_create'
+  | 'calendar_rsvp';
+
+const ACTION_ROLES: Record<PrivilegedAction, readonly UserRole[]> = {
+  manage_organization: ['director'],
+  manage_invites: ['director'],
+  manage_users: ['director'],
+  manage_classrooms: ['director'],
+  import_children: ['director'],
+  create_fee_plan: ['director'],
+  create_invoice: ['director'],
+  pay_invoice: ['parent', 'director'],
+  toggle_autopay: ['parent', 'director'],
+  attendance_write: ['teacher', 'director'],
+  report_absence: ['parent', 'teacher', 'director'],
+  activity_log_write: ['teacher', 'director'],
+  acknowledge_incident: ['parent'],
+  post_announcement: ['teacher', 'director'],
+  manage_pickups: ['parent', 'director'],
+  send_message: ['parent', 'teacher', 'director'],
+  curriculum_create: ['teacher', 'director'],
+  curriculum_assign: ['teacher', 'director'],
+  curriculum_complete: ['parent', 'teacher', 'director'],
+  calendar_create: ['teacher', 'director'],
+  calendar_rsvp: ['parent', 'teacher', 'director'],
+};
+
+/** Central action-level authorization predicate used by UI handlers & store mutations. */
+export function isRoleAuthorized(
+  user: AppUser | null | undefined,
+  action: PrivilegedAction
+): boolean {
+  if (!user) return false;
+  return ACTION_ROLES[action].includes(user.role);
+}

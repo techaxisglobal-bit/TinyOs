@@ -2,22 +2,13 @@ import { router } from 'expo-router';
 import { ArrowLeft, WifiOff } from 'lucide-react-native';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, withSpring } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Accents, FontFamilies, Radii, useTinyTheme } from '@/design-system';
+import { KeyboardAwareScreen } from '@/components/KeyboardAwareScreen';
+import { FontFamilies, Radii, useTheme } from '@/design-system';
+import { resolveSafeHome } from '@/lib/auth/navigation';
 import { haptics } from '@/lib/haptics';
-import { useKeyboardBottomInset } from '@/lib/hooks/useKeyboardBottomInset';
-import { VERTICAL_SCROLL_PROPS } from '@/lib/scrollDefaults';
 import { useAppStore } from '@/stores/appStore';
 
 export interface AuthScaffoldProps {
@@ -41,11 +32,9 @@ export function AuthScaffold({
   rightSlot,
   children,
 }: AuthScaffoldProps) {
-  const insets = useSafeAreaInsets();
   const { t } = useTranslation();
-  const { tokens, reduceMotion } = useTinyTheme();
+  const { colors, reduceMotion } = useTheme();
   const isOnline = useAppStore((s) => s.isOnline);
-  const androidKeyboardHeight = useKeyboardBottomInset();
 
   const progressRatio = step && totalSteps ? Math.min(1, Math.max(0.08, step / totalSteps)) : 0;
 
@@ -63,105 +52,82 @@ export function AuthScaffold({
     if (router.canGoBack()) {
       router.back();
     } else {
-      router.replace('/(auth)/welcome');
+      router.replace(resolveSafeHome());
     }
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
-    >
-      <ScrollView
-        {...VERTICAL_SCROLL_PROPS}
-        alwaysBounceVertical={false}
-        keyboardDismissMode="on-drag"
-        contentContainerStyle={[
-          styles.scrollContent,
-          {
-            paddingTop: insets.top + 12,
-            paddingBottom: insets.bottom + 32 + androidKeyboardHeight,
-          },
-        ]}
-      >
-        <View style={styles.topBar}>
-          {showBack ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Go back"
-              onPress={handleBack}
-              style={[
-                styles.backBtn,
-                {
-                  backgroundColor: tokens.glassFillElevated,
-                  borderColor: tokens.specularStart,
-                },
-              ]}
-            >
-              <ArrowLeft size={20} color={tokens.textPrimary} />
-            </Pressable>
-          ) : (
-            <View style={styles.backPlaceholder} />
-          )}
-
-          {step && totalSteps ? (
-            <Text style={[styles.stepText, { color: tokens.textSecondary }]}>
-              {t('authFlow.stepOf', { step, total: totalSteps })}
-            </Text>
-          ) : null}
-
-          {rightSlot ?? <View style={styles.backPlaceholder} />}
-        </View>
-
-        {step && totalSteps ? (
-          <View
-            accessibilityRole="progressbar"
-            accessibilityValue={{ min: 1, max: totalSteps, now: step }}
-            style={[styles.track, { backgroundColor: tokens.glassFill }]}
-          >
-            <Animated.View style={[styles.fill, progressBarStyle]} />
-          </View>
-        ) : null}
-
-        {!isOnline ? (
-          <View
-            accessibilityLiveRegion="polite"
+    <KeyboardAwareScreen maxWidth={600} keyboardVerticalOffset={8} extraBottomPadding={36} transparentSurface>
+      <View style={styles.topBar}>
+        {showBack ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            onPress={handleBack}
             style={[
-              styles.offlinePill,
+              styles.backBtn,
               {
-                backgroundColor: 'rgba(245, 158, 11, 0.2)',
-                borderColor: Accents.sun,
+                backgroundColor: colors.glassFillElevated,
+                borderColor: colors.specularStart,
               },
             ]}
           >
-            <WifiOff size={15} color={Accents.amberAlert} />
-            <Text style={[styles.offlineText, { color: tokens.textPrimary }]}>
-              {t('authFlow.offlineAuthNotice')}
-            </Text>
-          </View>
+            <ArrowLeft size={20} color={colors.textPrimary} />
+          </Pressable>
+        ) : (
+          <View style={styles.backPlaceholder} />
+        )}
+
+        {step && totalSteps ? (
+          <Text style={[styles.stepText, { color: colors.textSecondary }]}>
+            {t('authFlow.stepOf', { step, total: totalSteps })}
+          </Text>
         ) : null}
 
-        <View style={styles.headerBlock}>
-          <Text style={[styles.title, { color: tokens.textPrimary }]}>{title}</Text>
-          {subtitle ? (
-            <Text style={[styles.subtitle, { color: tokens.textSecondary }]}>{subtitle}</Text>
-          ) : null}
-        </View>
+        {rightSlot ?? <View style={styles.backPlaceholder} />}
+      </View>
 
-        <View style={styles.body}>{children}</View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      {step && totalSteps ? (
+        <View
+          accessibilityRole="progressbar"
+          accessibilityValue={{ min: 1, max: totalSteps, now: step }}
+          style={[styles.track, { backgroundColor: colors.progressTrack }]}
+        >
+          <Animated.View style={[styles.fill, { backgroundColor: colors.brandPinkText }, progressBarStyle]} />
+        </View>
+      ) : null}
+
+      {!isOnline ? (
+        <View
+          accessibilityLiveRegion="polite"
+          style={[
+            styles.offlinePill,
+            {
+              backgroundColor: colors.surfaceWarning,
+              borderColor: colors.statusWarning,
+            },
+          ]}
+        >
+          <WifiOff size={15} color={colors.statusWarning} />
+          <Text style={[styles.offlineText, { color: colors.textPrimary }]}>
+            {t('authFlow.offlineAuthNotice')}
+          </Text>
+        </View>
+      ) : null}
+
+      <View style={styles.headerBlock}>
+        <Text style={[styles.title, { color: colors.textPrimary }]}>{title}</Text>
+        {subtitle ? (
+          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>{subtitle}</Text>
+        ) : null}
+      </View>
+
+      <View style={styles.body}>{children}</View>
+    </KeyboardAwareScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  scrollContent: {
-    paddingHorizontal: 20,
-    gap: 16,
-    flexGrow: 1,
-  },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -192,7 +158,6 @@ const styles = StyleSheet.create({
   fill: {
     height: '100%',
     borderRadius: Radii.pill,
-    backgroundColor: Accents.coral,
   },
   offlinePill: {
     flexDirection: 'row',
@@ -225,4 +190,3 @@ const styles = StyleSheet.create({
     gap: 14,
   },
 });
-

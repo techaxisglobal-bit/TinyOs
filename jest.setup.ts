@@ -1,10 +1,19 @@
 import 'react-native-gesture-handler/jestSetup';
 
+import { queryClient } from '@/lib/queryClient';
+
+afterEach(() => {
+  queryClient.clear();
+});
+
 jest.mock('react-native-worklets', () => ({
   createSerializable: (v: unknown) => v,
   makeShareableCloneRecursive: (v: unknown) => v,
+  isWorkletRuntime: () => false,
   runOnJS: (fn: Function) => fn,
   runOnUI: (fn: Function) => fn,
+  scheduleOnRN: (fn: Function, ...args: unknown[]) => fn(...args),
+  scheduleOnUI: (fn: Function, ...args: unknown[]) => fn(...args),
 }));
 
 jest.mock('react-native-reanimated', () => {
@@ -23,9 +32,32 @@ jest.mock('react-native-reanimated', () => {
       value: init,
       get: () => init,
       set: jest.fn(),
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+      modify: jest.fn(),
     }),
-    useDerivedValue: (fn: () => unknown) => ({ value: fn(), get: fn }),
+    isSharedValue: (v: unknown) => Boolean(v && typeof v === 'object' && 'value' in v),
+    useAnimatedRef: () => ({ current: null }),
+    measure: () => ({ x: 0, y: 0, width: 100, height: 48, pageX: 0, pageY: 0 }),
+    interpolate: (_v: number, _i: number[], out: number[]) => out[0] ?? 0,
+    ReduceMotion: { System: 'system', Always: 'always', Never: 'never' },
+    useDerivedValue: (fn: () => unknown) => ({
+      value: fn(),
+      get: fn,
+      set: jest.fn(),
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+      modify: jest.fn(),
+    }),
     useAnimatedStyle: (fn: () => Record<string, unknown>) => fn(),
+    useAnimatedProps: (fn: () => Record<string, unknown>) => fn(),
+    Easing: {
+      out: (fn?: unknown) => fn ?? ((x: number) => x),
+      inOut: (fn?: unknown) => fn ?? ((x: number) => x),
+      cubic: (x: number) => x,
+      quad: (x: number) => x,
+      ease: (x: number) => x,
+    },
     withSpring: (v: unknown) => v,
     withTiming: (v: unknown) => v,
     withRepeat: (v: unknown) => v,
@@ -34,7 +66,9 @@ jest.mock('react-native-reanimated', () => {
     cancelAnimation: jest.fn(),
     runOnJS: (fn: Function) => fn,
     FadeInDown: { delay: () => ({ springify: () => ({ damping: () => ({ stiffness: () => undefined }) }) }) },
-    SlideInDown: { springify: () => ({ damping: () => ({ stiffness: () => undefined }) }) },
+    FadeOut: { duration: () => undefined },
+    SlideInUp: { duration: () => undefined },
+    SlideInDown: { springify: () => ({ damping: () => ({ stiffness: () => ({ mass: () => undefined }) }) }) },
     ZoomIn: { springify: () => ({ damping: () => undefined }) },
   };
 });
@@ -89,6 +123,29 @@ jest.mock('expo-web-browser', () => ({
 jest.mock('expo-linking', () => ({
   createURL: (path: string) => `tinyos://${path.replace(/^\//, '')}`,
   useURL: () => null,
+}));
+
+jest.mock('expo-constants', () => ({
+  __esModule: true,
+  default: {
+    expoConfig: { extra: { eas: { projectId: 'demo-eas-project-id' } } },
+  },
+}));
+
+jest.mock('expo-device', () => ({
+  isDevice: false,
+}));
+
+jest.mock('expo-notifications', () => ({
+  SchedulableTriggerInputTypes: { TIME_INTERVAL: 'timeInterval' },
+  AndroidImportance: { MAX: 5 },
+  setNotificationHandler: jest.fn(),
+  setNotificationChannelAsync: jest.fn().mockResolvedValue(undefined),
+  getPermissionsAsync: jest.fn().mockResolvedValue({ status: 'granted' }),
+  requestPermissionsAsync: jest.fn().mockResolvedValue({ status: 'granted' }),
+  getExpoPushTokenAsync: jest.fn().mockResolvedValue({ data: 'ExponentPushToken[mock]' }),
+  scheduleNotificationAsync: jest.fn().mockResolvedValue('mock-notif-id'),
+  addNotificationResponseReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
 }));
 
 jest.mock('react-native-mmkv', () => {

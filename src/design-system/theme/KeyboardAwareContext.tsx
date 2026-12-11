@@ -1,0 +1,125 @@
+import {
+  type ComponentRef,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import {
+  Keyboard,
+  Platform,
+  ScrollView,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  useWindowDimensions,
+} from 'react-native';
+
+export type KeyboardAwareTargetHandle = ComponentRef<typeof View>;
+export type KeyboardAwareScrollHandle = ComponentRef<typeof ScrollView>;
+
+export interface KeyboardAwareContextValue {
+  keyboardVisible: boolean;
+  keyboardHeight: number;
+  scrollToTarget: (node: KeyboardAwareTargetHandle | null, extraClearance?: number) => void;
+}
+
+export const KeyboardAwareContext = createContext<KeyboardAwareContextValue | null>(null);
+
+export function useKeyboardAware() {
+  return useContext(KeyboardAwareContext);
+}
+
+/**
+ * Tracks keyboard visibility/height and scrolls any focused input wrapper
+ * (including its label, error text, and trailing primary CTA) above the keyboard.
+ */
+export function useKeyboardScrollController() {
+  const { height: windowHeight } = useWindowDimensions();
+  const scrollRef = useRef<KeyboardAwareScrollHandle>(null);
+  const scrollOffsetRef = useRef(0);
+  const keyboardTopRef = useRef<number | null>(null);
+  const activeTargetRef = useRef<{ node: KeyboardAwareTargetHandle | null; clearance: number }>({
+    node: null,
+    clearance: 88,
+  });
+
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+  const performScroll = useCallback(
+    (node: KeyboardAwareTargetHandle | null, clearance = 88) => {
+      if (!node || typeof node.measureInWindow !== 'function' || !scrollRef.current) return;
+      node.measureInWindow((_x, y, _w, h) => {
+        if (!Number.isFinite(y) || !Number.isFinite(h)) return;
+        const limitBottom =
+          (keyboardTopRef.current ?? Math.round(windowHeight * 0.56)) - 12;
+        const desiredBottom = y + h + clearance;
+        if (desiredBottom > limitBottom) {
+          const delta = desiredBottom - limitBottom;
+          scrollRef.current?.scrollTo({
+            y: Math.max(0, scrollOffsetRef.current + delta),
+            animated: true,
+          });
+        }
+      });
+    },
+    [windowHeight]
+  );
+
+  const scrollToTarget = useCallback(
+    (node: KeyboardAwareTargetHandle | null, extraClearance = 88) => {
+      activeTargetRef.current = { node, clearance: extraClearance };
+      requestAnimationFrame(() => performScroll(node, extraClearance));
+    },
+    [performScroll]
+  );
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvent, (event) => {
+      const nextHeight = event?.endCoordinates?.height ?? 0;
+      const screenY = event?.endCoordinates?.screenY;
+      keyboardTopRef.current =
+        typeof screenY === 'number' && screenY > 0
+          ? screenY
+          : nextHeight > 0
+            ? windowHeight - nextHeight
+            : null;
+      setKeyboardHeight(nextHeight);
+      setKeyboardVisible(true);
+
+      const { node, clearance } = activeTargetRef.current;
+      if (node) {
+        setTimeout(() => performScroll(node, clearance), 40);
+      }
+    });
+
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      keyboardTopRef.current = null;
+      setKeyboardHeight(0);
+      setKeyboardVisible(false);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [performScroll, windowHeight]);
+
+  const handleScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+  }, []);
+
+  return {
+    scrollRef,
+    handleScroll,
+    keyboardVisible,
+    keyboardHeight,
+    scrollToTarget,
+  };
+}

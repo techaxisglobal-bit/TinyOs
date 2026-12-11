@@ -1,11 +1,12 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, CheckCheck, Send } from 'lucide-react-native';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  RefreshControl,
   StyleSheet,
   Text,
   TextInput,
@@ -13,14 +14,21 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Accents, FontFamilies, GlassCard, Radii, useTinyTheme } from '@/design-system';
+import { Accents, EmptyState, FontFamilies, GlassCard, Radii, useTinyTheme } from '@/design-system';
 import { haptics } from '@/lib/haptics';
+import { useKeyboardBottomInset } from '@/lib/hooks/useKeyboardBottomInset';
+import { usePullToRefresh } from '@/lib/hooks/usePullToRefresh';
+import { getVerticalBounceProps, VERTICAL_SCROLL_PROPS } from '@/lib/scrollDefaults';
+import type { ChatMessage } from '@/lib/types/domain';
 import { useAppStore } from '@/stores/appStore';
 
 export default function ChatThreadScreen() {
   const { conversationId } = useLocalSearchParams<{ conversationId: string }>();
   const insets = useSafeAreaInsets();
   const { tokens } = useTinyTheme();
+  const androidKeyboardHeight = useKeyboardBottomInset();
+  const { refreshing, onRefresh } = usePullToRefresh();
+  const listRef = useRef<FlatList<ChatMessage>>(null);
 
   const currentUser = useAppStore((s) => s.currentUser);
   const conversations = useAppStore((s) => s.conversations);
@@ -40,6 +48,9 @@ export default function ChatThreadScreen() {
     haptics.light();
     sendMessage(conversationId, draft);
     setDraft('');
+    requestAnimationFrame(() => {
+      listRef.current?.scrollToEnd({ animated: true });
+    });
   };
 
   return (
@@ -66,9 +77,21 @@ export default function ChatThreadScreen() {
         </View>
       </View>
 
-      <FlatList
+      <FlatList<ChatMessage>
+        ref={listRef}
+        {...VERTICAL_SCROLL_PROPS}
+        {...getVerticalBounceProps(true)}
         data={threadMessages}
         keyExtractor={(m) => m.id}
+        style={styles.flex}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={Accents.aqua}
+            colors={[Accents.aqua, Accents.coral]}
+          />
+        }
         contentContainerStyle={styles.listContent}
         renderItem={({ item }) => {
           const isMine = item.senderId === currentUser?.id;
@@ -100,13 +123,19 @@ export default function ChatThreadScreen() {
             </View>
           );
         }}
+        ListEmptyComponent={
+          <EmptyState
+            title="Start a conversation"
+            subtitle="Send a note to teachers or families in this thread."
+          />
+        }
       />
 
       <View
         style={[
           styles.composer,
           {
-            paddingBottom: Math.max(insets.bottom, 12),
+            paddingBottom: Math.max(insets.bottom, 12) + androidKeyboardHeight,
             backgroundColor: tokens.glassFillElevated,
             borderTopColor: tokens.specularStart,
           },
@@ -117,6 +146,8 @@ export default function ChatThreadScreen() {
           onChangeText={setDraft}
           placeholder="Write a warm note…"
           placeholderTextColor={tokens.textMuted}
+          returnKeyType="send"
+          onSubmitEditing={handleSend}
           style={[styles.input, { color: tokens.textPrimary }]}
         />
         <Pressable
@@ -144,7 +175,7 @@ const styles = StyleSheet.create({
   backBtn: { width: 44, height: 44, justifyContent: 'center' },
   title: { fontFamily: FontFamilies.bold, fontSize: 18 },
   sub: { fontFamily: FontFamilies.regular, fontSize: 12 },
-  listContent: { padding: 16, gap: 10 },
+  listContent: { flexGrow: 1, padding: 16, gap: 10 },
   bubbleWrap: { maxWidth: '84%' },
   alignEnd: { alignSelf: 'flex-end' },
   alignStart: { alignSelf: 'flex-start' },
@@ -176,4 +207,3 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 });
-

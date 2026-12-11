@@ -2,9 +2,11 @@ import { router } from 'expo-router';
 import { CalendarX2, CheckCircle2, Sparkles } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Modal, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ScreenShell } from '@/components/ScreenShell';
+import { ModalScrollContainer } from '@/components/ModalScrollContainer';
+import { ScreenShellHeader } from '@/components/ScreenShell';
 import {
   Accents,
   EmptyState,
@@ -12,16 +14,27 @@ import {
   GlassButton,
   GlassCard,
   GlassInput,
+  HorizontalChipRow,
   Radii,
   TimelineItem,
   useTinyTheme,
 } from '@/design-system';
 import { haptics } from '@/lib/haptics';
+import { usePullToRefresh } from '@/lib/hooks/usePullToRefresh';
+import {
+  getVerticalBounceProps,
+  useTabBarClearance,
+  VERTICAL_SCROLL_PROPS,
+} from '@/lib/scrollDefaults';
+import type { ActivityLog } from '@/lib/types/domain';
 import { useAppStore } from '@/stores/appStore';
 
 export default function ParentTodayScreen() {
   const { t } = useTranslation();
   const { tokens } = useTinyTheme();
+  const insets = useSafeAreaInsets();
+  const tabClearance = useTabBarClearance();
+  const { refreshing, onRefresh } = usePullToRefresh();
 
   const currentUser = useAppStore((s) => s.currentUser);
   const children = useAppStore((s) => s.children);
@@ -67,98 +80,119 @@ export default function ParentTodayScreen() {
     hour < 12 ? 'parent.goodMorning' : hour < 17 ? 'parent.goodAfternoon' : 'parent.goodEvening';
 
   return (
-    <ScreenShell
-      title={t('tabs.today')}
-      subtitle={t(greetingKey, { name: currentUser?.fullName?.split(' ')[0] ?? 'Maya' })}
-    >
-      {/* Child Switcher Pills */}
-      <View style={styles.childTabs}>
-        {myChildren.map((child) => {
-          const active = child.id === selectedChild?.id;
-          return (
-            <Pressable
-              key={child.id}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              onPress={() => {
-                haptics.selection();
-                setActiveChildId(child.id);
+    <View style={styles.flex}>
+      <FlatList<ActivityLog>
+        {...VERTICAL_SCROLL_PROPS}
+        {...getVerticalBounceProps(true)}
+        data={childLogs}
+        keyExtractor={(log) => log.id}
+        style={styles.flex}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={Accents.coral}
+            colors={[Accents.coral, Accents.aqua]}
+          />
+        }
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: insets.top + 8,
+            paddingBottom: tabClearance,
+          },
+        ]}
+        ListHeaderComponent={
+          <View style={styles.headerBlock}>
+            <ScreenShellHeader
+              title={t('tabs.today')}
+              subtitle={t(greetingKey, { name: currentUser?.fullName?.split(' ')[0] ?? 'Maya' })}
+            />
+
+            <HorizontalChipRow
+              data={myChildren}
+              keyExtractor={(child) => child.id}
+              selectedKey={selectedChild?.id ?? null}
+              edgeBleed={18}
+              accessibilityLabel="Child selector"
+              renderChip={(child) => {
+                const active = child.id === selectedChild?.id;
+                return (
+                  <Pressable
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => {
+                      haptics.selection();
+                      setActiveChildId(child.id);
+                    }}
+                    style={[
+                      styles.childPill,
+                      {
+                        backgroundColor: active ? Accents.coral : tokens.glassFillElevated,
+                        borderColor: active ? Accents.coral : tokens.specularStart,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.childPillText,
+                        { color: active ? '#FFFFFF' : tokens.textPrimary },
+                      ]}
+                    >
+                      {child.firstName}
+                    </Text>
+                  </Pressable>
+                );
               }}
-              style={[
-                styles.childPill,
-                {
-                  backgroundColor: active ? Accents.coral : tokens.glassFillElevated,
-                  borderColor: active ? Accents.coral : tokens.specularStart,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.childPillText,
-                  { color: active ? '#FFFFFF' : tokens.textPrimary },
-                ]}
-              >
-                {child.firstName}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+            />
 
-      {/* Live Attendance Summary Card */}
-      {selectedChild ? (
-        <GlassCard elevated>
-          <View style={styles.statusRow}>
-            <View style={[styles.avatar, { backgroundColor: selectedChild.avatarColor }]}>
-              <Text style={styles.avatarText}>
-                {selectedChild.firstName[0]}
-                {selectedChild.lastName[0]}
+            {selectedChild ? (
+              <GlassCard elevated>
+                <View style={styles.statusRow}>
+                  <View style={[styles.avatar, { backgroundColor: selectedChild.avatarColor }]}>
+                    <Text style={styles.avatarText}>
+                      {selectedChild.firstName[0]}
+                      {selectedChild.lastName[0]}
+                    </Text>
+                  </View>
+                  <View style={styles.flex}>
+                    <Text style={[styles.childName, { color: tokens.textPrimary }]}>
+                      {selectedChild.firstName} {selectedChild.lastName}
+                    </Text>
+                    <Text style={[styles.roomMeta, { color: tokens.textSecondary }]}>
+                      {classroom?.name ?? 'Classroom'} ·{' '}
+                      {childAttendance?.status === 'checked_in'
+                        ? t('teacher.present')
+                        : childAttendance?.status === 'absent'
+                          ? t('teacher.absent')
+                          : t('teacher.notArrived')}
+                    </Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('parent.reportAbsence')}
+                    onPress={() => setAbsenceModalOpen(true)}
+                    style={[styles.absenceChip, { borderColor: tokens.specularStart }]}
+                  >
+                    <CalendarX2 size={15} color={Accents.coral} />
+                    <Text style={[styles.absenceChipText, { color: tokens.textPrimary }]}>
+                      {t('parent.reportAbsence')}
+                    </Text>
+                  </Pressable>
+                </View>
+              </GlassCard>
+            ) : null}
+
+            <View style={styles.sectionHeader}>
+              <Sparkles size={16} color={Accents.aqua} />
+              <Text style={[styles.sectionTitle, { color: tokens.textPrimary }]}>
+                {t('parent.livingTimeline')}
               </Text>
             </View>
-            <View style={styles.flex}>
-              <Text style={[styles.childName, { color: tokens.textPrimary }]}>
-                {selectedChild.firstName} {selectedChild.lastName}
-              </Text>
-              <Text style={[styles.roomMeta, { color: tokens.textSecondary }]}>
-                {classroom?.name ?? 'Classroom'} ·{' '}
-                {childAttendance?.status === 'checked_in'
-                  ? t('teacher.present')
-                  : childAttendance?.status === 'absent'
-                    ? t('teacher.absent')
-                    : t('teacher.notArrived')}
-              </Text>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('parent.reportAbsence')}
-              onPress={() => setAbsenceModalOpen(true)}
-              style={[styles.absenceChip, { borderColor: tokens.specularStart }]}
-            >
-              <CalendarX2 size={15} color={Accents.coral} />
-              <Text style={[styles.absenceChipText, { color: tokens.textPrimary }]}>
-                {t('parent.reportAbsence')}
-              </Text>
-            </Pressable>
           </View>
-        </GlassCard>
-      ) : null}
-
-      <View style={styles.sectionHeader}>
-        <Sparkles size={16} color={Accents.aqua} />
-        <Text style={[styles.sectionTitle, { color: tokens.textPrimary }]}>
-          {t('parent.livingTimeline')}
-        </Text>
-      </View>
-
-      {childLogs.length === 0 ? (
-        <EmptyState
-          title="A quiet morning so far"
-          subtitle="Meals, naps, photos, and joyful moments will ripple in live as teachers log them."
-        />
-      ) : (
-        childLogs.map((log, index) => (
+        }
+        renderItem={({ item: log, index }) => (
           <TimelineItem
-            key={log.id}
             log={log}
             index={index}
             onPressMedia={(item) =>
@@ -169,8 +203,14 @@ export default function ParentTodayScreen() {
               acknowledgeIncident(logId);
             }}
           />
-        ))
-      )}
+        )}
+        ListEmptyComponent={
+          <EmptyState
+            title="A quiet morning so far"
+            subtitle="Meals, naps, photos, and joyful moments will ripple in live as teachers log them."
+          />
+        }
+      />
 
       {/* Absence Report Modal */}
       <Modal
@@ -179,7 +219,7 @@ export default function ParentTodayScreen() {
         animationType="fade"
         onRequestClose={() => setAbsenceModalOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <ModalScrollContainer>
           <GlassCard elevated style={styles.modalCard}>
             <Text style={[styles.modalTitle, { color: tokens.textPrimary }]}>
               {t('parent.reportAbsence')} · {selectedChild?.firstName}
@@ -205,18 +245,16 @@ export default function ParentTodayScreen() {
               />
             </View>
           </GlassCard>
-        </View>
+        </ModalScrollContainer>
       </Modal>
-    </ScreenShell>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  childTabs: {
-    flexDirection: 'row',
-    gap: 8,
-  },
+  scrollContent: { paddingHorizontal: 18 },
+  headerBlock: { gap: 14, marginBottom: 12 },
   childPill: {
     minHeight: 44,
     paddingHorizontal: 18,
@@ -279,13 +317,6 @@ const styles = StyleSheet.create({
     fontFamily: FontFamilies.bold,
     fontSize: 16,
   },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.48)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 20,
-  },
   modalCard: {
     width: '100%',
     maxWidth: 400,
@@ -300,4 +331,3 @@ const styles = StyleSheet.create({
     gap: 10,
   },
 });
-

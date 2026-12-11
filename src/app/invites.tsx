@@ -1,13 +1,13 @@
 import { router } from 'expo-router';
 import { ArrowLeft, Baby, Clock, Plus, Share2, Trash2, Users } from 'lucide-react-native';
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  Keyboard,
+  FlatList,
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
+  RefreshControl,
   Share,
   StyleSheet,
   Text,
@@ -22,10 +22,14 @@ import {
   GlassButton,
   GlassCard,
   GlassInput,
+  HorizontalChipRow,
   Radii,
   useTinyTheme,
 } from '@/design-system';
 import { haptics } from '@/lib/haptics';
+import { useKeyboardBottomInset } from '@/lib/hooks/useKeyboardBottomInset';
+import { usePullToRefresh } from '@/lib/hooks/usePullToRefresh';
+import { getVerticalBounceProps, VERTICAL_SCROLL_PROPS } from '@/lib/scrollDefaults';
 import type { CenterInvite } from '@/lib/types/domain';
 import { useAppStore } from '@/stores/appStore';
 import { useAuthStore } from '@/stores/authStore';
@@ -40,6 +44,8 @@ export default function AdminInvitesScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation();
   const { tokens } = useTinyTheme();
+  const androidKeyboardHeight = useKeyboardBottomInset();
+  const { refreshing, onRefresh } = usePullToRefresh();
 
   const classrooms = useAppStore((s) => s.classrooms);
   const children = useAppStore((s) => s.children);
@@ -58,21 +64,6 @@ export default function AdminInvitesScreen() {
   const [creating, setCreating] = useState(false);
   const [latestCreated, setLatestCreated] = useState<CenterInvite | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [androidKeyboardHeight, setAndroidKeyboardHeight] = useState(0);
-
-  useEffect(() => {
-    if (Platform.OS !== 'android') return;
-    const showSub = Keyboard.addListener('keyboardDidShow', (e) => {
-      setAndroidKeyboardHeight(e.endCoordinates?.height ?? 0);
-    });
-    const hideSub = Keyboard.addListener('keyboardDidHide', () => {
-      setAndroidKeyboardHeight(0);
-    });
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
 
   const handleCreate = async () => {
     setError(null);
@@ -129,9 +120,21 @@ export default function AdminInvitesScreen() {
       style={styles.flex}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
+      <FlatList<CenterInvite>
+        {...VERTICAL_SCROLL_PROPS}
+        {...getVerticalBounceProps(true)}
         keyboardDismissMode="on-drag"
+        data={invites}
+        keyExtractor={(inv) => inv.id}
+        style={styles.flex}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={Accents.coral}
+            colors={[Accents.coral, Accents.aqua]}
+          />
+        }
         contentContainerStyle={[
           styles.container,
           {
@@ -139,281 +142,294 @@ export default function AdminInvitesScreen() {
             paddingBottom: insets.bottom + 36 + androidKeyboardHeight,
           },
         ]}
-      >
-        <View style={styles.header}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-            onPress={() => router.back()}
-            style={[
-              styles.backBtn,
-              { backgroundColor: tokens.glassFillElevated, borderColor: tokens.specularStart },
-            ]}
-          >
-            <ArrowLeft size={20} color={tokens.textPrimary} />
-          </Pressable>
-          <View style={styles.headerText}>
-            <Text style={[styles.title, { color: tokens.textPrimary }]}>
-              {t('director.createInvite')}
-            </Text>
-            <Text style={[styles.subtitle, { color: tokens.textSecondary }]}>
-              Create single-use 6-character codes or deep links
-            </Text>
-          </View>
-        </View>
+        ListHeaderComponent={
+          <View style={styles.headerStack}>
+            <View style={styles.header}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Go back"
+                onPress={() => router.back()}
+                style={[
+                  styles.backBtn,
+                  { backgroundColor: tokens.glassFillElevated, borderColor: tokens.specularStart },
+                ]}
+              >
+                <ArrowLeft size={20} color={tokens.textPrimary} />
+              </Pressable>
+              <View style={styles.headerText}>
+                <Text style={[styles.title, { color: tokens.textPrimary }]}>
+                  {t('director.createInvite')}
+                </Text>
+                <Text style={[styles.subtitle, { color: tokens.textSecondary }]}>
+                  Create single-use 6-character codes or deep links
+                </Text>
+              </View>
+            </View>
 
-        <GlassCard elevated style={styles.card}>
-          <Text style={[styles.sectionLabel, { color: tokens.textSecondary }]}>Invite Role</Text>
-          <View style={styles.pillRow}>
-            {(['teacher', 'parent'] as const).map((r) => {
-              const active = role === r;
-              return (
-                <Pressable
-                  key={r}
-                  accessibilityRole="button"
-                  onPress={() => setRole(r)}
-                  style={[
-                    styles.pill,
-                    {
-                      backgroundColor: active ? Accents.coral : tokens.glassFill,
-                      borderColor: active ? Accents.coral : tokens.specularStart,
-                    },
-                  ]}
-                >
-                  {r === 'teacher' ? (
-                    <Users size={14} color={active ? '#FFF' : tokens.textPrimary} />
-                  ) : (
-                    <Baby size={14} color={active ? '#FFF' : tokens.textPrimary} />
-                  )}
-                  <Text style={[styles.pillText, { color: active ? '#FFF' : tokens.textPrimary }]}>
-                    {t(`roles.${r}`)}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <Text style={[styles.sectionLabel, { color: tokens.textSecondary }]}>Delivery</Text>
-          <View style={styles.pillRow}>
-            {(['email', 'sms', 'code'] as const).map((ch) => {
-              const active = channel === ch;
-              return (
-                <Pressable
-                  key={ch}
-                  accessibilityRole="button"
-                  onPress={() => setChannel(ch)}
-                  style={[
-                    styles.pill,
-                    {
-                      backgroundColor: active ? Accents.aqua : tokens.glassFill,
-                      borderColor: active ? Accents.aqua : tokens.specularStart,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.pillText, { color: active ? '#FFF' : tokens.textPrimary }]}>
-                    {ch === 'email' ? 'Email Link' : ch === 'sms' ? 'SMS Link' : 'Code Only'}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          {channel === 'email' ? (
-            <GlassInput
-              testID="admin-invite-email-input"
-              label="Recipient Email"
-              value={email}
-              onChangeText={setEmail}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              placeholder="name@example.com"
-              error={error ?? undefined}
-            />
-          ) : null}
-
-          {channel === 'sms' ? (
-            <GlassInput
-              testID="admin-invite-phone-input"
-              label="Recipient Phone (SMS)"
-              value={phone}
-              onChangeText={setPhone}
-              keyboardType="phone-pad"
-              placeholder="(512) 555-0142"
-              error={error ?? undefined}
-            />
-          ) : null}
-
-          {role === 'teacher' && classrooms.length > 0 ? (
-            <View style={styles.subGroup}>
-              <Text style={[styles.sectionLabel, { color: tokens.textSecondary }]}>
-                Assigned Classroom
-              </Text>
+            <GlassCard elevated style={styles.card}>
+              <Text style={[styles.sectionLabel, { color: tokens.textSecondary }]}>Invite Role</Text>
               <View style={styles.pillRow}>
-                {classrooms.map((c) => {
-                  const active = selectedClassroomId === c.id;
+                {(['teacher', 'parent'] as const).map((r) => {
+                  const active = role === r;
                   return (
                     <Pressable
-                      key={c.id}
+                      key={r}
                       accessibilityRole="button"
-                      onPress={() => setSelectedClassroomId(c.id)}
+                      onPress={() => setRole(r)}
                       style={[
                         styles.pill,
                         {
-                          backgroundColor: active ? Accents.violet : tokens.glassFill,
-                          borderColor: active ? Accents.violet : tokens.specularStart,
+                          backgroundColor: active ? Accents.coral : tokens.glassFill,
+                          borderColor: active ? Accents.coral : tokens.specularStart,
                         },
                       ]}
                     >
+                      {r === 'teacher' ? (
+                        <Users size={14} color={active ? '#FFF' : tokens.textPrimary} />
+                      ) : (
+                        <Baby size={14} color={active ? '#FFF' : tokens.textPrimary} />
+                      )}
                       <Text style={[styles.pillText, { color: active ? '#FFF' : tokens.textPrimary }]}>
-                        {c.name}
+                        {t(`roles.${r}`)}
                       </Text>
                     </Pressable>
                   );
                 })}
               </View>
-            </View>
-          ) : null}
 
-          {role === 'parent' && children.length > 0 ? (
-            <View style={styles.subGroup}>
-              <Text style={[styles.sectionLabel, { color: tokens.textSecondary }]}>Link Child</Text>
+              <Text style={[styles.sectionLabel, { color: tokens.textSecondary }]}>Delivery</Text>
               <View style={styles.pillRow}>
-                {children.slice(0, 6).map((child) => {
-                  const active = selectedChildId === child.id;
+                {(['email', 'sms', 'code'] as const).map((ch) => {
+                  const active = channel === ch;
                   return (
                     <Pressable
-                      key={child.id}
+                      key={ch}
                       accessibilityRole="button"
-                      onPress={() => setSelectedChildId(child.id)}
+                      onPress={() => setChannel(ch)}
                       style={[
                         styles.pill,
                         {
-                          backgroundColor: active ? Accents.violet : tokens.glassFill,
-                          borderColor: active ? Accents.violet : tokens.specularStart,
+                          backgroundColor: active ? Accents.aqua : tokens.glassFill,
+                          borderColor: active ? Accents.aqua : tokens.specularStart,
                         },
                       ]}
                     >
                       <Text style={[styles.pillText, { color: active ? '#FFF' : tokens.textPrimary }]}>
-                        {child.firstName} {child.lastName[0]}.
+                        {ch === 'email' ? 'Email Link' : ch === 'sms' ? 'SMS Link' : 'Code Only'}
                       </Text>
                     </Pressable>
                   );
                 })}
               </View>
-            </View>
-          ) : null}
 
-          <View style={styles.subGroup}>
-            <View style={styles.inlineIcon}>
-              <Clock size={14} color={tokens.textSecondary} />
-              <Text style={[styles.sectionLabel, { color: tokens.textSecondary }]}>Expires in</Text>
-            </View>
-            <View style={styles.pillRow}>
-              {EXPIRY_OPTIONS.map((opt) => {
-                const active = expiresInHours === opt.hours;
-                return (
-                  <Pressable
-                    key={opt.hours}
-                    accessibilityRole="button"
-                    onPress={() => setExpiresInHours(opt.hours)}
-                    style={[
-                      styles.pill,
-                      {
-                        backgroundColor: active ? Accents.sun : tokens.glassFill,
-                        borderColor: active ? Accents.sun : tokens.specularStart,
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.pillText, { color: active ? '#111827' : tokens.textPrimary }]}>
-                      {opt.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
+              {channel === 'email' ? (
+                <GlassInput
+                  testID="admin-invite-email-input"
+                  label="Recipient Email"
+                  value={email}
+                  onChangeText={setEmail}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  placeholder="name@example.com"
+                  error={error ?? undefined}
+                />
+              ) : null}
 
-          <GlassButton
-            testID="admin-create-invite-btn"
-            label="Generate Invite"
-            icon={<Plus size={16} color="#FFF" />}
-            loading={creating}
-            onPress={handleCreate}
-          />
+              {channel === 'sms' ? (
+                <GlassInput
+                  testID="admin-invite-phone-input"
+                  label="Recipient Phone (SMS)"
+                  value={phone}
+                  onChangeText={setPhone}
+                  keyboardType="phone-pad"
+                  placeholder="(512) 555-0142"
+                  error={error ?? undefined}
+                />
+              ) : null}
 
-          {latestCreated ? (
-            <View style={styles.createdBox}>
-              <Text style={[styles.createdTitle, { color: Accents.mint }]}>
-                Invite ready to share
-              </Text>
-              <Text selectable style={[styles.createdCode, { color: tokens.textPrimary }]}>
-                {latestCreated.shortCode}
-              </Text>
-              <Text selectable style={[styles.createdLink, { color: tokens.textSecondary }]}>
-                {latestCreated.deepLink}
-              </Text>
+              {role === 'teacher' && classrooms.length > 0 ? (
+                <View style={styles.subGroup}>
+                  <Text style={[styles.sectionLabel, { color: tokens.textSecondary }]}>
+                    Assigned Classroom
+                  </Text>
+                  <HorizontalChipRow
+                    data={classrooms}
+                    keyExtractor={(c) => c.id}
+                    selectedKey={selectedClassroomId}
+                    accessibilityLabel="Assigned classroom"
+                    renderChip={(c) => {
+                      const active = selectedClassroomId === c.id;
+                      return (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => {
+                            haptics.selection();
+                            setSelectedClassroomId(c.id);
+                          }}
+                          style={[
+                            styles.pill,
+                            {
+                              backgroundColor: active ? Accents.violet : tokens.glassFill,
+                              borderColor: active ? Accents.violet : tokens.specularStart,
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.pillText, { color: active ? '#FFF' : tokens.textPrimary }]}>
+                            {c.name}
+                          </Text>
+                        </Pressable>
+                      );
+                    }}
+                  />
+                </View>
+              ) : null}
+
+              {role === 'parent' && children.length > 0 ? (
+                <View style={styles.subGroup}>
+                  <Text style={[styles.sectionLabel, { color: tokens.textSecondary }]}>Link Child</Text>
+                  <HorizontalChipRow
+                    data={children}
+                    keyExtractor={(child) => child.id}
+                    selectedKey={selectedChildId}
+                    accessibilityLabel="Link child selector"
+                    renderChip={(child) => {
+                      const active = selectedChildId === child.id;
+                      return (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => {
+                            haptics.selection();
+                            setSelectedChildId(child.id);
+                          }}
+                          style={[
+                            styles.pill,
+                            {
+                              backgroundColor: active ? Accents.violet : tokens.glassFill,
+                              borderColor: active ? Accents.violet : tokens.specularStart,
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.pillText, { color: active ? '#FFF' : tokens.textPrimary }]}>
+                            {child.firstName} {child.lastName[0]}.
+                          </Text>
+                        </Pressable>
+                      );
+                    }}
+                  />
+                </View>
+              ) : null}
+
+              <View style={styles.subGroup}>
+                <View style={styles.inlineIcon}>
+                  <Clock size={14} color={tokens.textSecondary} />
+                  <Text style={[styles.sectionLabel, { color: tokens.textSecondary }]}>Expires in</Text>
+                </View>
+                <View style={styles.pillRow}>
+                  {EXPIRY_OPTIONS.map((opt) => {
+                    const active = expiresInHours === opt.hours;
+                    return (
+                      <Pressable
+                        key={opt.hours}
+                        accessibilityRole="button"
+                        onPress={() => setExpiresInHours(opt.hours)}
+                        style={[
+                          styles.pill,
+                          {
+                            backgroundColor: active ? Accents.sun : tokens.glassFill,
+                            borderColor: active ? Accents.sun : tokens.specularStart,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.pillText, { color: active ? '#111827' : tokens.textPrimary }]}>
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
               <GlassButton
-                label="Share Code or Link"
-                variant="aqua"
-                icon={<Share2 size={15} color="#FFF" />}
-                onPress={() => shareInvite(latestCreated)}
+                testID="admin-create-invite-btn"
+                label="Generate Invite"
+                icon={<Plus size={16} color="#FFF" />}
+                loading={creating}
+                onPress={handleCreate}
               />
-            </View>
-          ) : null}
-        </GlassCard>
 
-        <Text style={[styles.listTitle, { color: tokens.textPrimary }]}>
-          Recent Invites ({invites.length})
-        </Text>
+              {latestCreated ? (
+                <View style={styles.createdBox}>
+                  <Text style={[styles.createdTitle, { color: Accents.mint }]}>
+                    Invite ready to share
+                  </Text>
+                  <Text selectable style={[styles.createdCode, { color: tokens.textPrimary }]}>
+                    {latestCreated.shortCode}
+                  </Text>
+                  <Text selectable style={[styles.createdLink, { color: tokens.textSecondary }]}>
+                    {latestCreated.deepLink}
+                  </Text>
+                  <GlassButton
+                    label="Share Code or Link"
+                    variant="aqua"
+                    icon={<Share2 size={15} color="#FFF" />}
+                    onPress={() => shareInvite(latestCreated)}
+                  />
+                </View>
+              ) : null}
+            </GlassCard>
 
-        {invites.length === 0 ? (
+            <Text style={[styles.listTitle, { color: tokens.textPrimary }]}>
+              Recent Invites ({invites.length})
+            </Text>
+          </View>
+        }
+        renderItem={({ item: inv }) => {
+          const st = inviteStatus(inv);
+          const active = st.label === 'Active';
+          return (
+            <GlassCard style={styles.inviteRow}>
+              <View style={styles.rowBetween}>
+                <View style={styles.rowLeft}>
+                  <Text selectable style={[styles.codeText, { color: tokens.textPrimary }]}>
+                    {inv.shortCode}
+                  </Text>
+                  <Text style={[styles.metaText, { color: tokens.textSecondary }]}>
+                    {t(`roles.${inv.role}`)} · {inv.email ?? inv.phone ?? inv.deliveryChannel}
+                  </Text>
+                </View>
+                <View style={[styles.statusBadge, { backgroundColor: `${st.color}26` }]}>
+                  <Text style={[styles.statusText, { color: st.color }]}>{st.label}</Text>
+                </View>
+              </View>
+
+              {active ? (
+                <View style={styles.actionRow}>
+                  <GlassButton
+                    label="Share"
+                    variant="glass"
+                    icon={<Share2 size={14} color={tokens.textPrimary} />}
+                    onPress={() => shareInvite(inv)}
+                    style={styles.flexBtn}
+                  />
+                  <GlassButton
+                    label="Revoke"
+                    variant="danger"
+                    icon={<Trash2 size={14} color="#FFF" />}
+                    onPress={() => revokeInvite(inv.id)}
+                    style={styles.flexBtn}
+                  />
+                </View>
+              ) : null}
+            </GlassCard>
+          );
+        }}
+        ListEmptyComponent={
           <EmptyState
             title="No invites yet"
             subtitle="Generate an invite above for teachers or parents."
           />
-        ) : (
-          invites.map((inv) => {
-            const st = inviteStatus(inv);
-            const active = st.label === 'Active';
-            return (
-              <GlassCard key={inv.id} style={styles.inviteRow}>
-                <View style={styles.rowBetween}>
-                  <View style={styles.rowLeft}>
-                    <Text selectable style={[styles.codeText, { color: tokens.textPrimary }]}>
-                      {inv.shortCode}
-                    </Text>
-                    <Text style={[styles.metaText, { color: tokens.textSecondary }]}>
-                      {t(`roles.${inv.role}`)} · {inv.email ?? inv.phone ?? inv.deliveryChannel}
-                    </Text>
-                  </View>
-                  <View style={[styles.statusBadge, { backgroundColor: `${st.color}26` }]}>
-                    <Text style={[styles.statusText, { color: st.color }]}>{st.label}</Text>
-                  </View>
-                </View>
-
-                {active ? (
-                  <View style={styles.actionRow}>
-                    <GlassButton
-                      label="Share"
-                      variant="glass"
-                      icon={<Share2 size={14} color={tokens.textPrimary} />}
-                      onPress={() => shareInvite(inv)}
-                      style={styles.flexBtn}
-                    />
-                    <GlassButton
-                      label="Revoke"
-                      variant="danger"
-                      icon={<Trash2 size={14} color="#FFF" />}
-                      onPress={() => revokeInvite(inv.id)}
-                      style={styles.flexBtn}
-                    />
-                  </View>
-                ) : null}
-              </GlassCard>
-            );
-          })
-        )}
-      </ScrollView>
+        }
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -421,6 +437,7 @@ export default function AdminInvitesScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   container: { paddingHorizontal: 20, gap: 14 },
+  headerStack: { gap: 14 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   backBtn: {
     width: 44,
@@ -463,4 +480,3 @@ const styles = StyleSheet.create({
   actionRow: { flexDirection: 'row', gap: 10 },
   flexBtn: { flex: 1 },
 });
-

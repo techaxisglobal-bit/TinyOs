@@ -1,7 +1,7 @@
 import { Canvas, Path, Skia } from '@shopify/react-native-skia';
 import { AlertTriangle, Check, Clock } from 'lucide-react-native';
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import Animated, {
   cancelAnimation,
   runOnJS,
@@ -28,6 +28,8 @@ export interface HoldCheckInBubbleProps {
 }
 
 const HOLD_MS = 650;
+const HOLD_DELAY_MS = 85;
+const SCROLL_CANCEL_SLOP_PX = 10;
 const RING_SIZE = 74;
 const STROKE = 5;
 
@@ -43,6 +45,9 @@ export function HoldCheckInBubble({
   const progress = useSharedValue(0);
   const scale = useSharedValue(1);
   const completedRef = useRef(false);
+  const movedRef = useRef(false);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const delayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const initials = `${child.firstName[0] ?? ''}${child.lastName[0] ?? ''}`.toUpperCase();
   const isPresent = status === 'checked_in';
@@ -57,16 +62,25 @@ export function HoldCheckInBubble({
 
   const ringEnd = useDerivedValue(() => progress.value);
 
+  const clearHoldTimer = () => {
+    if (delayTimerRef.current) {
+      clearTimeout(delayTimerRef.current);
+      delayTimerRef.current = null;
+    }
+  };
+
   useEffect(() => {
     return () => {
+      clearHoldTimer();
       cancelAnimation(progress);
       cancelAnimation(scale);
     };
   }, [progress, scale]);
 
   const finishHold = () => {
-    if (completedRef.current) return;
+    if (completedRef.current || movedRef.current) return;
     completedRef.current = true;
+    clearHoldTimer();
     haptics.success();
     scale.set(
       withSpring(1.08, { damping: 10, stiffness: 320 }, () => {
@@ -76,7 +90,37 @@ export function HoldCheckInBubble({
     onCompleteCheckIn();
   };
 
+  const cancelActiveHold = () => {
+    clearHoldTimer();
+    if (!completedRef.current) {
+      cancelAnimation(progress);
+      progress.set(withTiming(0, { duration: 150 }));
+      scale.set(withSpring(1, { damping: 16, stiffness: 300 }));
+    } else {
+      progress.set(withTiming(0, { duration: 220 }));
+    }
+  };
+
+  const handleTouchStart = (e: GestureResponderEvent) => {
+    movedRef.current = false;
+    touchStartRef.current = {
+      x: e.nativeEvent.pageX,
+      y: e.nativeEvent.pageY,
+    };
+  };
+
+  const handleTouchMove = (e: GestureResponderEvent) => {
+    if (movedRef.current || !touchStartRef.current) return;
+    const dx = e.nativeEvent.pageX - touchStartRef.current.x;
+    const dy = e.nativeEvent.pageY - touchStartRef.current.y;
+    if (Math.hypot(dx, dy) > SCROLL_CANCEL_SLOP_PX) {
+      movedRef.current = true;
+      cancelActiveHold();
+    }
+  };
+
   const handlePressIn = () => {
+    if (movedRef.current) return;
     if (isPresent) {
       if (!reduceMotion) {
         scale.set(withSpring(0.96, { damping: 16, stiffness: 320 }));
@@ -85,31 +129,32 @@ export function HoldCheckInBubble({
     }
 
     completedRef.current = false;
-    haptics.light();
-    if (!reduceMotion) {
-      scale.set(withSpring(0.95, { damping: 18, stiffness: 300 }));
-    }
-    progress.set(
-      withTiming(1, { duration: reduceMotion ? 120 : HOLD_MS }, (finished) => {
-        if (finished) {
-          runOnJS(finishHold)();
-        }
-      })
-    );
+    clearHoldTimer();
+    // Wait briefly before grabbing haptics/animation so vertical scroll swipes pass through undisturbed.
+    delayTimerRef.current = setTimeout(() => {
+      if (movedRef.current || completedRef.current) return;
+      haptics.light();
+      if (!reduceMotion) {
+        scale.set(withSpring(0.95, { damping: 18, stiffness: 300 }));
+      }
+      const duration = Math.max(80, (reduceMotion ? 120 : HOLD_MS) - HOLD_DELAY_MS);
+      progress.set(
+        withTiming(1, { duration }, (finished) => {
+          if (finished) {
+            runOnJS(finishHold)();
+          }
+        })
+      );
+    }, HOLD_DELAY_MS);
   };
 
   const handlePressOut = () => {
+    touchStartRef.current = null;
     if (isPresent) {
       scale.set(withSpring(1, { damping: 16, stiffness: 300 }));
       return;
     }
-    if (!completedRef.current) {
-      cancelAnimation(progress);
-      progress.set(withTiming(0, { duration: 180 }));
-      scale.set(withSpring(1, { damping: 16, stiffness: 300 }));
-    } else {
-      progress.set(withTiming(0, { duration: 220 }));
-    }
+    cancelActiveHold();
   };
 
   const cardAnimStyle = useAnimatedStyle(() => ({
@@ -138,15 +183,18 @@ export function HoldCheckInBubble({
         accessibilityRole="button"
         accessibilityLabel={`${child.firstName} ${child.lastName}, ${statusText}`}
         accessibilityHint={isPresent ? 'Double tap to check out' : 'Press and hold to check in'}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchCancel={handlePressOut}
         onPress={() => {
-          if (isPresent) {
+          if (isPresent && !movedRef.current) {
             haptics.medium();
             onTapCheckedIn();
           }
         }}
         onLongPress={() => {
           // Web / accessibility fallback if long-press fires before timing callback
-          if (!isPresent && !completedRef.current) {
+          if (!isPresent && !completedRef.current && !movedRef.current) {
             finishHold();
           }
         }}

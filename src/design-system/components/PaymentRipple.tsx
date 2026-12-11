@@ -11,6 +11,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { ModalScrollContainer } from '@/components/ModalScrollContainer';
 import { haptics } from '@/lib/haptics';
 import type { Payment } from '@/lib/types/domain';
 
@@ -69,35 +70,43 @@ export function PaymentRipple({ payment, invoiceNumber, onClose }: PaymentRipple
     <Modal visible={Boolean(payment)} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         {/* Expanding liquid ripples */}
-        <Animated.View style={[styles.rippleRing, { borderColor: Accents.aquaBright }, r1Style]} />
-        <Animated.View style={[styles.rippleRing, { borderColor: Accents.mint }, r2Style]} />
-
         <Animated.View
-          entering={reduceMotion ? undefined : SlideInDown.springify().damping(18).stiffness(210)}
-          style={styles.sheetWrap}
-        >
-          <GlassCard elevated style={styles.receiptCard}>
-            <View style={styles.iconWrap}>
-              <CheckCircle2 size={44} color={Accents.mint} />
-            </View>
-            <Text style={[styles.title, { color: tokens.textPrimary }]}>
-              {t('billing.paymentSuccessTitle')}
-            </Text>
-            <Text style={[styles.amount, { color: Accents.mint }]}>{formattedAmount}</Text>
-            <Text style={[styles.meta, { color: tokens.textSecondary }]}>
-              {t('billing.receiptNumber', { number: payment.receiptNumber })}
-            </Text>
-            {invoiceNumber ? (
-              <Text style={[styles.meta, { color: tokens.textMuted }]}>
-                {invoiceNumber} · {payment.method.toUpperCase()}
+          pointerEvents="none"
+          style={[styles.rippleRing, { borderColor: Accents.aquaBright }, r1Style]}
+        />
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.rippleRing, { borderColor: Accents.mint }, r2Style]}
+        />
+
+        <ModalScrollContainer backdropStyle={styles.transparentBackdrop}>
+          <Animated.View
+            entering={reduceMotion ? undefined : SlideInDown.springify().damping(18).stiffness(210)}
+            style={styles.sheetWrap}
+          >
+            <GlassCard elevated style={styles.receiptCard}>
+              <View style={styles.iconWrap}>
+                <CheckCircle2 size={44} color={Accents.mint} />
+              </View>
+              <Text style={[styles.title, { color: tokens.textPrimary }]}>
+                {t('billing.paymentSuccessTitle')}
               </Text>
-            ) : null}
+              <Text style={[styles.amount, { color: Accents.mint }]}>{formattedAmount}</Text>
+              <Text style={[styles.meta, { color: tokens.textSecondary }]}>
+                {t('billing.receiptNumber', { number: payment.receiptNumber })}
+              </Text>
+              {invoiceNumber ? (
+                <Text style={[styles.meta, { color: tokens.textMuted }]}>
+                  {invoiceNumber} · {payment.method.toUpperCase()}
+                </Text>
+              ) : null}
 
-            <View style={styles.divider} />
+              <View style={styles.divider} />
 
-            <GlassButton label={t('common.done')} variant="aqua" onPress={onClose} />
-          </GlassCard>
-        </Animated.View>
+              <GlassButton label={t('common.done')} variant="aqua" onPress={onClose} />
+            </GlassCard>
+          </Animated.View>
+        </ModalScrollContainer>
       </View>
     </Modal>
   );
@@ -109,7 +118,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(15, 23, 42, 0.45)',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 24,
+  },
+  transparentBackdrop: {
+    backgroundColor: 'transparent',
+    width: '100%',
   },
   rippleRing: {
     position: 'absolute',

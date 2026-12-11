@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
-import { Accents, FontFamilies, GlassButton, GlassCard, Radii, useTinyTheme } from '@/design-system';
+import { Accents, FontFamilies, GlassButton, GlassCard, HorizontalChipRow, Radii, useTinyTheme } from '@/design-system';
 import { navigatePostAuth } from '@/lib/auth/navigation';
 import { haptics } from '@/lib/haptics';
 import { useAppStore } from '@/stores/appStore';
@@ -96,12 +96,15 @@ export default function OnboardingScreen() {
                 {t('authFlow.autoLockLabel')}
               </Text>
             </View>
-            <View style={styles.pillRow}>
-              {LOCK_WINDOWS.map((opt) => {
+            <HorizontalChipRow
+              data={LOCK_WINDOWS}
+              keyExtractor={(opt) => String(opt.minutes)}
+              selectedKey={String(autoLockMinutes)}
+              accessibilityLabel={t('authFlow.autoLockLabel')}
+              renderChip={(opt) => {
                 const active = autoLockMinutes === opt.minutes;
                 return (
                   <Pressable
-                    key={opt.minutes}
                     accessibilityRole="button"
                     onPress={() => {
                       haptics.selection();
@@ -120,8 +123,8 @@ export default function OnboardingScreen() {
                     </Text>
                   </Pressable>
                 );
-              })}
-            </View>
+              }}
+            />
           </View>
         ) : null}
       </GlassCard>
@@ -170,7 +173,6 @@ const styles = StyleSheet.create({
   switchLabel: { flex: 1, fontFamily: FontFamilies.semibold, fontSize: 14 },
   lockWindowBlock: { gap: 8, paddingTop: 4 },
   lockLabel: { fontFamily: FontFamilies.medium, fontSize: 13 },
-  pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   pill: {
     minHeight: 44,
     paddingHorizontal: 14,

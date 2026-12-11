@@ -2,7 +2,16 @@ import { router } from 'expo-router';
 import { CheckCircle2, QrCode, ShieldCheck, X } from 'lucide-react-native';
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -14,12 +23,17 @@ import {
   useTinyTheme,
 } from '@/design-system';
 import { haptics } from '@/lib/haptics';
+import { useKeyboardBottomInset } from '@/lib/hooks/useKeyboardBottomInset';
+import { usePullToRefresh } from '@/lib/hooks/usePullToRefresh';
+import { getVerticalBounceProps, VERTICAL_SCROLL_PROPS } from '@/lib/scrollDefaults';
 import { useAppStore } from '@/stores/appStore';
 
 export default function KioskScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useTranslation();
   const { tokens } = useTinyTheme();
+  const androidKeyboardHeight = useKeyboardBottomInset();
+  const { refreshing, onRefresh } = usePullToRefresh();
 
   const pickups = useAppStore((s) => s.pickups);
   const children = useAppStore((s) => s.children);
@@ -64,70 +78,90 @@ export default function KioskScreen() {
   };
 
   return (
-    <ScrollView
-      contentContainerStyle={[
-        styles.container,
-        { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 32 },
-      ]}
+    <KeyboardAvoidingView
+      style={styles.flex}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <View style={styles.header}>
-        <View style={styles.flex}>
-          <Text style={[styles.title, { color: tokens.textPrimary }]}>{t('kiosk.title')}</Text>
-          <Text style={[styles.sub, { color: tokens.textSecondary }]}>{t('kiosk.subtitle')}</Text>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Exit kiosk mode"
-          onPress={() => router.back()}
-          style={styles.closeBtn}
-        >
-          <X size={24} color={tokens.textPrimary} />
-        </Pressable>
-      </View>
-
-      <GlassCard elevated style={styles.card}>
-        <ShieldCheck size={32} color={Accents.aqua} />
-        <GlassInput
-          label={t('kiosk.pinPlaceholder')}
-          value={pin}
-          onChangeText={setPin}
-          keyboardType="number-pad"
-          maxLength={4}
-          placeholder="Try 4411 (Maya) or 8822 (Kenji)"
-          error={errorMessage ?? undefined}
-        />
-
-        <View style={styles.btnRow}>
-          <GlassButton
-            label={t('kiosk.verifyPickup')}
-            variant="aqua"
-            onPress={() => verifyCode(pin, 'pin')}
-            style={styles.flex}
+      <ScrollView
+        {...VERTICAL_SCROLL_PROPS}
+        {...getVerticalBounceProps(true)}
+        keyboardDismissMode="on-drag"
+        style={styles.flex}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={Accents.aqua}
+            colors={[Accents.aqua, Accents.coral]}
           />
-          <GlassButton
-            label={t('kiosk.scanQr')}
-            variant="glass"
-            icon={<QrCode size={16} color={tokens.textPrimary} />}
-            onPress={() => verifyCode('TINYOS-PK-KENJI-01', 'qr')}
-          />
-        </View>
-
-        {statusMessage ? (
-          <View style={styles.successBanner}>
-            <CheckCircle2 size={18} color={Accents.mint} />
-            <Text style={[styles.successText, { color: tokens.textPrimary }]}>
-              {statusMessage}
-            </Text>
+        }
+        contentContainerStyle={[
+          styles.container,
+          {
+            paddingTop: insets.top + 16,
+            paddingBottom: insets.bottom + 32 + androidKeyboardHeight,
+          },
+        ]}
+      >
+        <View style={styles.header}>
+          <View style={styles.flex}>
+            <Text style={[styles.title, { color: tokens.textPrimary }]}>{t('kiosk.title')}</Text>
+            <Text style={[styles.sub, { color: tokens.textSecondary }]}>{t('kiosk.subtitle')}</Text>
           </View>
-        ) : null}
-      </GlassCard>
-    </ScrollView>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Exit kiosk mode"
+            onPress={() => router.back()}
+            style={styles.closeBtn}
+          >
+            <X size={24} color={tokens.textPrimary} />
+          </Pressable>
+        </View>
+
+        <GlassCard elevated style={styles.card}>
+          <ShieldCheck size={32} color={Accents.aqua} />
+          <GlassInput
+            label={t('kiosk.pinPlaceholder')}
+            value={pin}
+            onChangeText={setPin}
+            keyboardType="number-pad"
+            maxLength={4}
+            placeholder="Try 4411 (Maya) or 8822 (Kenji)"
+            error={errorMessage ?? undefined}
+          />
+
+          <View style={styles.btnRow}>
+            <GlassButton
+              label={t('kiosk.verifyPickup')}
+              variant="aqua"
+              onPress={() => verifyCode(pin, 'pin')}
+              style={styles.flex}
+            />
+            <GlassButton
+              label={t('kiosk.scanQr')}
+              variant="glass"
+              icon={<QrCode size={16} color={tokens.textPrimary} />}
+              onPress={() => verifyCode('TINYOS-PK-KENJI-01', 'qr')}
+            />
+          </View>
+
+          {statusMessage ? (
+            <View style={styles.successBanner}>
+              <CheckCircle2 size={18} color={Accents.mint} />
+              <Text style={[styles.successText, { color: tokens.textPrimary }]}>
+                {statusMessage}
+              </Text>
+            </View>
+          ) : null}
+        </GlassCard>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  container: { paddingHorizontal: 20, gap: 18 },
+  container: { flexGrow: 1, paddingHorizontal: 20, gap: 18 },
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   closeBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   title: { fontFamily: FontFamilies.extrabold, fontSize: 26 },
@@ -144,4 +178,3 @@ const styles = StyleSheet.create({
   },
   successText: { flex: 1, fontFamily: FontFamilies.bold, fontSize: 13 },
 });
-

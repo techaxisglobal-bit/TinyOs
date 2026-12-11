@@ -55,6 +55,7 @@ export function PebbleTabBar({ state, descriptors, emitter, navigateToTab }: Peb
 
   const panGesture = Gesture.Pan()
     .activeOffsetX([-8, 8])
+    .failOffsetY([-10, 10])
     .onStart(() => {
       panActive.set(true);
     })
@@ -74,6 +75,10 @@ export function PebbleTabBar({ state, descriptors, emitter, navigateToTab }: Peb
       const clamped = Math.max(0, Math.min(count - 1, nextIdx));
       translateX.set(withSpring(clamped * tabWidth, { damping: 18, stiffness: 240 }));
       runOnJS(navigateToIndex)(clamped);
+    })
+    .onFinalize(() => {
+      panActive.set(false);
+      stretchX.set(withSpring(1, { damping: 16, stiffness: 260 }));
     });
 
   const pebbleStyle = useAnimatedStyle(() => ({

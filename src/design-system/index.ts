@@ -11,4 +11,5 @@ export * from './components/TimelineItem';
 export * from './components/PaymentRipple';
 export * from './components/SkeletonShimmer';
 export * from './components/EmptyState';
+export * from './components/HorizontalChipRow';
 

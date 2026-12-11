@@ -7,11 +7,13 @@ import {
   Trash2,
   UserPlus,
 } from 'lucide-react-native';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Modal, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Modal, RefreshControl, SectionList, StyleSheet, Switch, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ScreenShell } from '@/components/ScreenShell';
+import { ModalScrollContainer } from '@/components/ModalScrollContainer';
+import { ScreenShellHeader } from '@/components/ScreenShell';
 import {
   Accents,
   FontFamilies,
@@ -20,11 +22,30 @@ import {
   GlassInput,
   useTinyTheme,
 } from '@/design-system';
+import { usePullToRefresh } from '@/lib/hooks/usePullToRefresh';
+import {
+  getVerticalBounceProps,
+  useTabBarClearance,
+  VERTICAL_SCROLL_PROPS,
+} from '@/lib/scrollDefaults';
+import type { AuthorizedPickup, Child } from '@/lib/types/domain';
 import { useAppStore } from '@/stores/appStore';
+
+type FamilyRow =
+  | { kind: 'child'; id: string; child: Child }
+  | { kind: 'pickup'; id: string; pickup: AuthorizedPickup };
+
+interface FamilySection {
+  key: 'children' | 'pickups';
+  data: FamilyRow[];
+}
 
 export default function ParentFamilyScreen() {
   const { t } = useTranslation();
   const { tokens } = useTinyTheme();
+  const insets = useSafeAreaInsets();
+  const tabClearance = useTabBarClearance();
+  const { refreshing, onRefresh } = usePullToRefresh();
 
   const currentUser = useAppStore((s) => s.currentUser);
   const children = useAppStore((s) => s.children);
@@ -32,9 +53,28 @@ export default function ParentFamilyScreen() {
   const addAuthorizedPickup = useAppStore((s) => s.addAuthorizedPickup);
   const updateNotificationPrefs = useAppStore((s) => s.updateNotificationPrefs);
 
-  const myChildren = children.filter((c) => currentUser?.childIds.includes(c.id));
-  const myChildIds = new Set(myChildren.map((c) => c.id));
-  const myPickups = pickups.filter((p) => myChildIds.has(p.childId));
+  const myChildren = useMemo(
+    () => children.filter((c) => currentUser?.childIds.includes(c.id)),
+    [children, currentUser?.childIds]
+  );
+  const myPickups = useMemo(() => {
+    const myChildIds = new Set(myChildren.map((c) => c.id));
+    return pickups.filter((p) => myChildIds.has(p.childId));
+  }, [myChildren, pickups]);
+
+  const sections = useMemo<FamilySection[]>(
+    () => [
+      {
+        key: 'children',
+        data: myChildren.map((child) => ({ kind: 'child', id: child.id, child })),
+      },
+      {
+        key: 'pickups',
+        data: myPickups.map((pickup) => ({ kind: 'pickup', id: pickup.id, pickup })),
+      },
+    ],
+    [myChildren, myPickups]
+  );
 
   const [addOpen, setAddOpen] = useState(false);
   const [name, setName] = useState('');
@@ -75,114 +115,148 @@ export default function ParentFamilyScreen() {
   };
 
   return (
-    <ScreenShell title={t('tabs.family')} subtitle={currentUser?.fullName}>
-      {/* Children Profiles */}
-      {myChildren.map((child) => (
-        <GlassCard
-          key={child.id}
-          onPress={() => router.push({ pathname: '/child/[childId]', params: { childId: child.id } })}
-        >
-          <View style={styles.row}>
-            <View style={[styles.avatar, { backgroundColor: child.avatarColor }]}>
-              <Text style={styles.avatarText}>
-                {child.firstName[0]}
-                {child.lastName[0]}
+    <View style={styles.flex}>
+      <SectionList<FamilyRow, FamilySection>
+        {...VERTICAL_SCROLL_PROPS}
+        {...getVerticalBounceProps(true)}
+        sections={sections}
+        keyExtractor={(item) => item.id}
+        stickySectionHeadersEnabled={false}
+        style={styles.flex}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={Accents.coral}
+            colors={[Accents.coral, Accents.aqua]}
+          />
+        }
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: insets.top + 8,
+            paddingBottom: tabClearance,
+          },
+        ]}
+        ListHeaderComponent={
+          <ScreenShellHeader title={t('tabs.family')} subtitle={currentUser?.fullName} />
+        }
+        renderSectionHeader={({ section }) => {
+          if (section.key !== 'pickups') return null;
+          return (
+            <View style={styles.sectionHeader}>
+              <Text style={[styles.sectionTitle, { color: tokens.textPrimary }]}>
+                {t('parent.authorizedPickups')}
               </Text>
+              <GlassButton
+                label={t('parent.addPickup')}
+                variant="glass"
+                icon={<UserPlus size={14} color={tokens.textPrimary} />}
+                onPress={() => setAddOpen(true)}
+              />
             </View>
-            <View style={styles.flex}>
-              <Text style={[styles.name, { color: tokens.textPrimary }]}>
-                {child.firstName} {child.lastName}
-              </Text>
-              <Text style={[styles.sub, { color: tokens.textSecondary }]}>DOB: {child.dob}</Text>
-              {child.allergies.length > 0 ? (
-                <View style={styles.allergyRow}>
-                  <AlertTriangle size={12} color={Accents.amberAlert} />
-                  <Text style={styles.allergyText}>{child.allergies.join(', ')}</Text>
+          );
+        }}
+        renderItem={({ item }) => {
+          if (item.kind === 'child') {
+            const { child } = item;
+            return (
+              <GlassCard
+                onPress={() => router.push({ pathname: '/child/[childId]', params: { childId: child.id } })}
+              >
+                <View style={styles.row}>
+                  <View style={[styles.avatar, { backgroundColor: child.avatarColor }]}>
+                    <Text style={styles.avatarText}>
+                      {child.firstName[0]}
+                      {child.lastName[0]}
+                    </Text>
+                  </View>
+                  <View style={styles.flex}>
+                    <Text style={[styles.name, { color: tokens.textPrimary }]}>
+                      {child.firstName} {child.lastName}
+                    </Text>
+                    <Text style={[styles.sub, { color: tokens.textSecondary }]}>DOB: {child.dob}</Text>
+                    {child.allergies.length > 0 ? (
+                      <View style={styles.allergyRow}>
+                        <AlertTriangle size={12} color={Accents.amberAlert} />
+                        <Text style={styles.allergyText}>{child.allergies.join(', ')}</Text>
+                      </View>
+                    ) : null}
+                  </View>
                 </View>
-              ) : null}
-            </View>
-          </View>
-        </GlassCard>
-      ))}
+              </GlassCard>
+            );
+          }
 
-      {/* Authorized Pickups */}
-      <View style={styles.sectionHeader}>
-        <Text style={[styles.sectionTitle, { color: tokens.textPrimary }]}>
-          {t('parent.authorizedPickups')}
-        </Text>
-        <GlassButton
-          label={t('parent.addPickup')}
-          variant="glass"
-          icon={<UserPlus size={14} color={tokens.textPrimary} />}
-          onPress={() => setAddOpen(true)}
-        />
-      </View>
-
-      {myPickups.map((pk) => (
-        <GlassCard key={pk.id}>
-          <View style={styles.row}>
-            <QrCode size={22} color={Accents.aqua} />
-            <View style={styles.flex}>
-              <Text style={[styles.name, { color: tokens.textPrimary }]}>{pk.fullName}</Text>
+          const { pickup: pk } = item;
+          return (
+            <GlassCard>
+              <View style={styles.row}>
+                <QrCode size={22} color={Accents.aqua} />
+                <View style={styles.flex}>
+                  <Text style={[styles.name, { color: tokens.textPrimary }]}>{pk.fullName}</Text>
+                  <Text style={[styles.sub, { color: tokens.textSecondary }]}>
+                    {pk.relationship} · {pk.phone}
+                  </Text>
+                  <Text style={[styles.pinText, { color: Accents.violet }]}>
+                    Kiosk PIN: {pk.pinCode} · QR: {pk.qrToken}
+                  </Text>
+                </View>
+              </View>
+            </GlassCard>
+          );
+        }}
+        ListFooterComponent={
+          <View style={styles.footerBlock}>
+            <GlassCard style={styles.cardGap}>
+              <Text style={[styles.sectionTitle, { color: tokens.textPrimary }]}>
+                {t('parent.quietHours')} & Alerts
+              </Text>
               <Text style={[styles.sub, { color: tokens.textSecondary }]}>
-                {pk.relationship} · {pk.phone}
+                Quiet window: {currentUser?.quietHoursStart ?? '21:00'} – {currentUser?.quietHoursEnd ?? '07:00'} (emergency alerts always bypass)
               </Text>
-              <Text style={[styles.pinText, { color: Accents.violet }]}>
-                Kiosk PIN: {pk.pinCode} · QR: {pk.qrToken}
-              </Text>
-            </View>
+              <View style={styles.switchRow}>
+                <Text style={[styles.switchLabel, { color: tokens.textPrimary }]}>Push Notifications</Text>
+                <Switch
+                  value={currentUser?.notificationPreferences.push ?? true}
+                  onValueChange={(v) => updateNotificationPrefs({ push: v })}
+                />
+              </View>
+              <View style={styles.switchRow}>
+                <Text style={[styles.switchLabel, { color: tokens.textPrimary }]}>Email Daily Summary</Text>
+                <Switch
+                  value={currentUser?.notificationPreferences.email ?? true}
+                  onValueChange={(v) => updateNotificationPrefs({ email: v })}
+                />
+              </View>
+            </GlassCard>
+
+            <GlassCard style={styles.cardGap}>
+              <View style={styles.row}>
+                <ShieldAlert size={18} color={Accents.aqua} />
+                <Text style={[styles.sectionTitle, { color: tokens.textPrimary }]}>
+                  Family Data & Privacy
+                </Text>
+              </View>
+              <GlassButton
+                label={t('parent.exportData')}
+                variant="glass"
+                icon={<Download size={15} color={tokens.textPrimary} />}
+                onPress={handleExport}
+              />
+              <GlassButton
+                label={t('parent.deleteAccount')}
+                variant="danger"
+                icon={<Trash2 size={15} color="#FFF" />}
+                onPress={handleDeleteRequest}
+              />
+            </GlassCard>
           </View>
-        </GlassCard>
-      ))}
-
-      {/* Notification Preferences & Quiet Hours */}
-      <GlassCard style={styles.cardGap}>
-        <Text style={[styles.sectionTitle, { color: tokens.textPrimary }]}>
-          {t('parent.quietHours')} & Alerts
-        </Text>
-        <Text style={[styles.sub, { color: tokens.textSecondary }]}>
-          Quiet window: {currentUser?.quietHoursStart ?? '21:00'} – {currentUser?.quietHoursEnd ?? '07:00'} (emergency alerts always bypass)
-        </Text>
-        <View style={styles.switchRow}>
-          <Text style={[styles.switchLabel, { color: tokens.textPrimary }]}>Push Notifications</Text>
-          <Switch
-            value={currentUser?.notificationPreferences.push ?? true}
-            onValueChange={(v) => updateNotificationPrefs({ push: v })}
-          />
-        </View>
-        <View style={styles.switchRow}>
-          <Text style={[styles.switchLabel, { color: tokens.textPrimary }]}>Email Daily Summary</Text>
-          <Switch
-            value={currentUser?.notificationPreferences.email ?? true}
-            onValueChange={(v) => updateNotificationPrefs({ email: v })}
-          />
-        </View>
-      </GlassCard>
-
-      {/* COPPA / GDPR Privacy */}
-      <GlassCard style={styles.cardGap}>
-        <View style={styles.row}>
-          <ShieldAlert size={18} color={Accents.aqua} />
-          <Text style={[styles.sectionTitle, { color: tokens.textPrimary }]}>
-            Family Data & Privacy
-          </Text>
-        </View>
-        <GlassButton
-          label={t('parent.exportData')}
-          variant="glass"
-          icon={<Download size={15} color={tokens.textPrimary} />}
-          onPress={handleExport}
-        />
-        <GlassButton
-          label={t('parent.deleteAccount')}
-          variant="danger"
-          icon={<Trash2 size={15} color="#FFF" />}
-          onPress={handleDeleteRequest}
-        />
-      </GlassCard>
+        }
+      />
 
       <Modal visible={addOpen} transparent animationType="fade" onRequestClose={() => setAddOpen(false)}>
-        <View style={styles.modalBackdrop}>
+        <ModalScrollContainer>
           <GlassCard elevated style={styles.modalCard}>
             <Text style={[styles.name, { color: tokens.textPrimary }]}>{t('parent.addPickup')}</Text>
             <GlassInput label="Full Name" value={name} onChangeText={setName} placeholder="Jordan Lin" />
@@ -194,14 +268,16 @@ export default function ParentFamilyScreen() {
               <GlassButton label={t('common.save')} onPress={handleAddPickup} style={styles.flex} />
             </View>
           </GlassCard>
-        </View>
+        </ModalScrollContainer>
       </Modal>
-    </ScreenShell>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  scrollContent: { paddingHorizontal: 18, gap: 14 },
+  footerBlock: { gap: 14 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   avatar: {
     width: 46,
@@ -231,13 +307,5 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   switchLabel: { fontFamily: FontFamilies.medium, fontSize: 14 },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.48)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 20,
-  },
   modalCard: { width: '100%', maxWidth: 400, gap: 12 },
 });
-

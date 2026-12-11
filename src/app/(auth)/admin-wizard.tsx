@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text } from 'react-native';
 
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
-import { Accents, FontFamilies, GlassButton, GlassCard, GlassInput, Radii, useTinyTheme } from '@/design-system';
+import { Accents, FontFamilies, GlassButton, GlassCard, GlassInput, HorizontalChipRow, Radii, useTinyTheme } from '@/design-system';
 import { navigatePostAuth } from '@/lib/auth/navigation';
 import { wizardClassroomSchema } from '@/lib/auth/validation';
 import { haptics } from '@/lib/haptics';
@@ -115,12 +115,15 @@ export default function AdminWizardScreen() {
             error={error ?? undefined}
           />
           <Text style={[styles.label, { color: tokens.textSecondary }]}>Age Group</Text>
-          <View style={styles.pillRow}>
-            {AGE_GROUPS.map((g) => {
+          <HorizontalChipRow
+            data={AGE_GROUPS}
+            keyExtractor={(g) => g.key}
+            selectedKey={ageGroup}
+            accessibilityLabel="Age group"
+            renderChip={(g) => {
               const active = ageGroup === g.key;
               return (
                 <Pressable
-                  key={g.key}
                   accessibilityRole="button"
                   onPress={() => {
                     haptics.selection();
@@ -141,8 +144,8 @@ export default function AdminWizardScreen() {
                   </Text>
                 </Pressable>
               );
-            })}
-          </View>
+            }}
+          />
           <GlassButton testID="wizard-next-1" label="Continue" onPress={nextFromStep1} />
         </GlassCard>
       ) : null}
@@ -205,7 +208,6 @@ export default function AdminWizardScreen() {
 const styles = StyleSheet.create({
   card: { gap: 14 },
   label: { fontFamily: FontFamilies.medium, fontSize: 13, paddingHorizontal: 4 },
-  pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   pill: {
     minHeight: 44,
     paddingHorizontal: 14,

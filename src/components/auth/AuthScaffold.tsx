@@ -1,9 +1,8 @@
 import { router } from 'expo-router';
 import { ArrowLeft, WifiOff } from 'lucide-react-native';
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -17,6 +16,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Accents, FontFamilies, Radii, useTinyTheme } from '@/design-system';
 import { haptics } from '@/lib/haptics';
+import { useKeyboardBottomInset } from '@/lib/hooks/useKeyboardBottomInset';
+import { VERTICAL_SCROLL_PROPS } from '@/lib/scrollDefaults';
 import { useAppStore } from '@/stores/appStore';
 
 export interface AuthScaffoldProps {
@@ -44,21 +45,7 @@ export function AuthScaffold({
   const { t } = useTranslation();
   const { tokens, reduceMotion } = useTinyTheme();
   const isOnline = useAppStore((s) => s.isOnline);
-  const [androidKeyboardHeight, setAndroidKeyboardHeight] = useState(0);
-
-  useEffect(() => {
-    if (Platform.OS !== 'android') return;
-    const showSub = Keyboard.addListener('keyboardDidShow', (e) => {
-      setAndroidKeyboardHeight(e.endCoordinates?.height ?? 0);
-    });
-    const hideSub = Keyboard.addListener('keyboardDidHide', () => {
-      setAndroidKeyboardHeight(0);
-    });
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
+  const androidKeyboardHeight = useKeyboardBottomInset();
 
   const progressRatio = step && totalSteps ? Math.min(1, Math.max(0.08, step / totalSteps)) : 0;
 
@@ -87,9 +74,9 @@ export function AuthScaffold({
       keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
     >
       <ScrollView
-        keyboardShouldPersistTaps="handled"
+        {...VERTICAL_SCROLL_PROPS}
+        alwaysBounceVertical={false}
         keyboardDismissMode="on-drag"
-        showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scrollContent,
           {

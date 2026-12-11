@@ -24,6 +24,7 @@ import {
 import { navigatePostAuth } from '@/lib/auth/navigation';
 import { haptics } from '@/lib/haptics';
 import i18n from '@/lib/i18n';
+import { VERTICAL_SCROLL_PROPS } from '@/lib/scrollDefaults';
 import type { UserRole } from '@/lib/types/domain';
 import { useAuthStore } from '@/stores/authStore';
 
@@ -69,11 +70,13 @@ export default function WelcomeScreen() {
 
   return (
     <ScrollView
+      {...VERTICAL_SCROLL_PROPS}
+      alwaysBounceVertical={false}
+      style={styles.flex}
       contentContainerStyle={[
         styles.container,
         { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 32 },
       ]}
-      showsVerticalScrollIndicator={false}
     >
       <View style={styles.topRow}>
         <Animated.View style={[styles.brandBadge, animatedLogoStyle]}>
@@ -233,7 +236,8 @@ export default function WelcomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { paddingHorizontal: 20, gap: 14 },
+  flex: { flex: 1 },
+  container: { flexGrow: 1, paddingHorizontal: 20, gap: 14 },
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   brandBadge: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   logoOrb: {
@@ -286,7 +290,7 @@ const styles = StyleSheet.create({
   },
   demoSection: { gap: 8, marginTop: 8, alignItems: 'center' },
   demoLabel: { fontFamily: FontFamilies.medium, fontSize: 12 },
-  demoChips: { flexDirection: 'row', gap: 8 },
+  demoChips: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 },
   demoChip: {
     minHeight: 44,
     paddingHorizontal: 16,

@@ -9,7 +9,7 @@ import type { z } from 'zod';
 
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { PasswordStrengthMeter } from '@/components/auth/PasswordStrengthMeter';
-import { Accents, FontFamilies, GlassButton, GlassCard, GlassInput, Radii, useTinyTheme } from '@/design-system';
+import { Accents, FontFamilies, GlassButton, GlassCard, GlassInput, HorizontalChipRow, Radii, useTinyTheme } from '@/design-system';
 import { adminSignUpSchema } from '@/lib/auth/validation';
 import { haptics } from '@/lib/haptics';
 import { useAuthStore } from '@/stores/authStore';
@@ -168,14 +168,20 @@ export default function AdminSignUpScreen() {
             control={control}
             name="country"
             render={({ field: { onChange, value } }) => (
-              <View style={styles.chipWrap}>
-                {COUNTRIES.map((c) => {
+              <HorizontalChipRow
+                data={COUNTRIES}
+                keyExtractor={(c) => c.code}
+                selectedKey={value}
+                accessibilityLabel={t('authFlow.countryLabel')}
+                renderChip={(c) => {
                   const active = value === c.code;
                   return (
                     <Pressable
-                      key={c.code}
                       accessibilityRole="button"
-                      onPress={() => onChange(c.code)}
+                      onPress={() => {
+                        haptics.selection();
+                        onChange(c.code);
+                      }}
                       style={[
                         styles.pill,
                         {
@@ -189,8 +195,8 @@ export default function AdminSignUpScreen() {
                       </Text>
                     </Pressable>
                   );
-                })}
-              </View>
+                }}
+              />
             )}
           />
         </View>
@@ -203,15 +209,21 @@ export default function AdminSignUpScreen() {
             control={control}
             name="timezone"
             render={({ field: { onChange, value } }) => (
-              <View style={styles.chipWrap}>
-                {TIMEZONES.map((tz) => {
+              <HorizontalChipRow
+                data={TIMEZONES}
+                keyExtractor={(tz) => tz}
+                selectedKey={value}
+                accessibilityLabel={t('authFlow.timezoneLabel')}
+                renderChip={(tz) => {
                   const active = value === tz;
                   const shortLabel = tz.split('/')[1]?.replace('_', ' ') ?? tz;
                   return (
                     <Pressable
-                      key={tz}
                       accessibilityRole="button"
-                      onPress={() => onChange(tz)}
+                      onPress={() => {
+                        haptics.selection();
+                        onChange(tz);
+                      }}
                       style={[
                         styles.pill,
                         {
@@ -225,8 +237,8 @@ export default function AdminSignUpScreen() {
                       </Text>
                     </Pressable>
                   );
-                })}
-              </View>
+                }}
+              />
             )}
           />
         </View>
@@ -271,7 +283,6 @@ const styles = StyleSheet.create({
   card: { gap: 14 },
   fieldGroup: { gap: 8 },
   label: { fontFamily: FontFamilies.medium, fontSize: 13, paddingHorizontal: 4 },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   pill: {
     minHeight: 44,
     paddingHorizontal: 14,

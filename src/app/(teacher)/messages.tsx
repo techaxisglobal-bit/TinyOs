@@ -2,23 +2,57 @@ import { router } from 'expo-router';
 import { MessageCircle, Users } from 'lucide-react-native';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, Text, View } from 'react-native';
+import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ScreenShell } from '@/components/ScreenShell';
-import { Accents, FontFamilies, GlassCard, useTinyTheme } from '@/design-system';
+import { ScreenShellHeader } from '@/components/ScreenShell';
+import { Accents, EmptyState, FontFamilies, GlassCard, useTinyTheme } from '@/design-system';
+import { usePullToRefresh } from '@/lib/hooks/usePullToRefresh';
+import {
+  getVerticalBounceProps,
+  useTabBarClearance,
+  VERTICAL_SCROLL_PROPS,
+} from '@/lib/scrollDefaults';
+import type { Conversation } from '@/lib/types/domain';
 import { useAppStore } from '@/stores/appStore';
 
 export default function TeacherMessagesScreen() {
   const { t } = useTranslation();
   const { tokens } = useTinyTheme();
+  const insets = useSafeAreaInsets();
+  const tabClearance = useTabBarClearance();
+  const { refreshing, onRefresh } = usePullToRefresh();
+
   const conversations = useAppStore((s) => s.conversations);
   const markConversationRead = useAppStore((s) => s.markConversationRead);
 
   return (
-    <ScreenShell title={t('tabs.messages')} subtitle="Parent & Room Threads">
-      {conversations.map((conv) => (
+    <FlatList<Conversation>
+      {...VERTICAL_SCROLL_PROPS}
+      {...getVerticalBounceProps(true)}
+      data={conversations}
+      keyExtractor={(conv) => conv.id}
+      style={styles.flex}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={onRefresh}
+          tintColor={Accents.aqua}
+          colors={[Accents.aqua, Accents.coral]}
+        />
+      }
+      contentContainerStyle={[
+        styles.scrollContent,
+        {
+          paddingTop: insets.top + 8,
+          paddingBottom: tabClearance,
+        },
+      ]}
+      ListHeaderComponent={
+        <ScreenShellHeader title={t('tabs.messages')} subtitle="Parent & Room Threads" />
+      }
+      renderItem={({ item: conv }) => (
         <GlassCard
-          key={conv.id}
           onPress={() => {
             markConversationRead(conv.id);
             router.push({ pathname: '/chat/[conversationId]', params: { conversationId: conv.id } });
@@ -45,16 +79,22 @@ export default function TeacherMessagesScreen() {
             </View>
           </View>
         </GlassCard>
-      ))}
-    </ScreenShell>
+      )}
+      ListEmptyComponent={
+        <EmptyState
+          title="No conversations yet"
+          subtitle="Room and parent threads will appear here."
+        />
+      }
+    />
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  scrollContent: { paddingHorizontal: 18, gap: 14 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   iconBox: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   title: { fontFamily: FontFamilies.bold, fontSize: 15 },
   preview: { fontFamily: FontFamilies.regular, fontSize: 13, marginTop: 2 },
 });
-

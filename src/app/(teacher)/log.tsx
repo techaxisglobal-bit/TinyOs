@@ -22,6 +22,7 @@ import {
   GlassButton,
   GlassCard,
   GlassInput,
+  HorizontalChipRow,
   Radii,
   useTinyTheme,
 } from '@/design-system';
@@ -131,12 +132,15 @@ export default function TeacherLogScreen() {
             <Text style={[styles.selectAll, { color: Accents.aqua }]}>Select All</Text>
           </Pressable>
         </View>
-        <View style={styles.chipWrap}>
-          {roomChildren.map((child) => {
+        <HorizontalChipRow
+          data={roomChildren}
+          keyExtractor={(child) => child.id}
+          selectedKeys={selectedIds}
+          accessibilityLabel="Child batch selector"
+          renderChip={(child) => {
             const active = selectedIds.includes(child.id);
             return (
               <Pressable
-                key={child.id}
                 onPress={() => toggleChild(child.id)}
                 style={[
                   styles.childChip,
@@ -157,8 +161,8 @@ export default function TeacherLogScreen() {
                 </Text>
               </Pressable>
             );
-          })}
-        </View>
+          }}
+        />
       </GlassCard>
 
       {/* Activity Type Grid */}
@@ -247,11 +251,6 @@ const styles = StyleSheet.create({
   selectAll: {
     fontFamily: FontFamilies.bold,
     fontSize: 13,
-  },
-  chipWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
   },
   childChip: {
     minHeight: 44,

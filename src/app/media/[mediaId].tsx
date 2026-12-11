@@ -2,11 +2,12 @@ import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { X } from 'lucide-react-native';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FontFamilies, GlassCard, useTinyTheme } from '@/design-system';
+import { VERTICAL_SCROLL_PROPS } from '@/lib/scrollDefaults';
 import { useAppStore } from '@/stores/appStore';
 
 export default function MediaViewerModal() {
@@ -38,10 +39,17 @@ export default function MediaViewerModal() {
 
       {log ? (
         <GlassCard elevated style={[styles.captionCard, { marginBottom: insets.bottom + 16 }]}>
-          <Text style={[styles.title, { color: tokens.textPrimary }]}>{log.title}</Text>
-          {log.notes ? (
-            <Text style={[styles.notes, { color: tokens.textSecondary }]}>{log.notes}</Text>
-          ) : null}
+          <ScrollView
+            {...VERTICAL_SCROLL_PROPS}
+            alwaysBounceVertical={false}
+            overScrollMode="never"
+            style={styles.captionScroll}
+          >
+            <Text style={[styles.title, { color: tokens.textPrimary }]}>{log.title}</Text>
+            {log.notes ? (
+              <Text style={[styles.notes, { color: tokens.textSecondary }]}>{log.notes}</Text>
+            ) : null}
+          </ScrollView>
         </GlassCard>
       ) : null}
     </View>
@@ -75,6 +83,10 @@ const styles = StyleSheet.create({
   },
   captionCard: {
     marginTop: 12,
+    maxHeight: 160,
+  },
+  captionScroll: {
+    flexGrow: 0,
   },
   title: { fontFamily: FontFamilies.bold, fontSize: 16 },
   notes: { fontFamily: FontFamilies.regular, fontSize: 14, marginTop: 4 },

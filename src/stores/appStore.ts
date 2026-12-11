@@ -27,6 +27,7 @@ import {
   resolveOfflineConflict,
   type OfflineMutation,
 } from '@/lib/offlineQueue';
+import { queryClient } from '@/lib/queryClient';
 import { appStorage } from '@/lib/storage';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import type {
@@ -130,6 +131,7 @@ interface AppState {
   checkOutChild: (childId: string, method: VerificationMethod, pickupPersonId?: string) => void;
   reportParentAbsence: (childId: string, reason: string) => void;
   syncOfflineQueue: () => Promise<void>;
+  refreshData: () => Promise<void>;
   resolveSyncConflict: (mutationId: string, resolution: 'keep_local' | 'discard_local') => void;
 
   // Daily Reports
@@ -519,6 +521,14 @@ export const useAppStore = create<AppState>((set, get) => ({
       }));
     });
     set({ offlineQueue: result.remaining });
+  },
+
+  refreshData: async () => {
+    const state = get();
+    if (state.isOnline) {
+      await get().syncOfflineQueue().catch(() => {});
+    }
+    await queryClient.invalidateQueries().catch(() => {});
   },
 
   resolveSyncConflict: (mutationId, resolution) => {

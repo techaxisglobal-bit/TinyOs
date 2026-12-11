@@ -2,25 +2,38 @@ import { router } from 'expo-router';
 import { AlertTriangle, QrCode, ShieldCheck } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Modal, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ScreenShell } from '@/components/ScreenShell';
+import { ModalScrollContainer } from '@/components/ModalScrollContainer';
+import { ScreenShellHeader } from '@/components/ScreenShell';
 import {
   Accents,
+  EmptyState,
   FontFamilies,
   GlassButton,
   GlassCard,
   HoldCheckInBubble,
+  HorizontalChipRow,
   Radii,
   useTinyTheme,
 } from '@/design-system';
 import { haptics } from '@/lib/haptics';
+import { usePullToRefresh } from '@/lib/hooks/usePullToRefresh';
+import {
+  getVerticalBounceProps,
+  useTabBarClearance,
+  VERTICAL_SCROLL_PROPS,
+} from '@/lib/scrollDefaults';
 import type { Child } from '@/lib/types/domain';
 import { computeClassroomRatio, useAppStore } from '@/stores/appStore';
 
 export default function TeacherRoomScreen() {
   const { t } = useTranslation();
   const { tokens } = useTinyTheme();
+  const insets = useSafeAreaInsets();
+  const tabClearance = useTabBarClearance();
+  const { refreshing, onRefresh } = usePullToRefresh();
 
   const classrooms = useAppStore((s) => s.classrooms);
   const children = useAppStore((s) => s.children);
@@ -46,102 +59,123 @@ export default function TeacherRoomScreen() {
   const childPickups = pickups.filter((p) => p.childId === checkoutChild?.id);
 
   return (
-    <ScreenShell
-      title={room?.name ?? t('tabs.room')}
-      subtitle="Hold bubble to check in · Tap present to check out"
-      scrollable={false}
-      rightSlot={
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('teacher.kioskMode')}
-          onPress={() => {
-            haptics.light();
-            router.push('/kiosk');
-          }}
-          style={[
-            styles.kioskBtn,
-            { backgroundColor: tokens.glassFillElevated, borderColor: tokens.specularStart },
-          ]}
-        >
-          <QrCode size={16} color={Accents.aqua} />
-        </Pressable>
-      }
-    >
-      {/* Classroom Selector Pills */}
-      <View style={styles.roomTabs}>
-        {classrooms.map((c) => {
-          const active = c.id === room?.id;
-          return (
-            <Pressable
-              key={c.id}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              onPress={() => {
-                haptics.selection();
-                setActiveClassroomId(c.id);
-              }}
-              style={[
-                styles.roomPill,
-                {
-                  backgroundColor: active ? Accents.aqua : tokens.glassFillElevated,
-                  borderColor: active ? Accents.aqua : tokens.specularStart,
-                },
-              ]}
-            >
-              <Text style={[styles.roomPillText, { color: active ? '#FFF' : tokens.textPrimary }]}>
-                {c.name}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {/* Ratio Bar */}
-      <GlassCard
-        style={styles.ratioCard}
-        tintColor={ratio.isOverRatio ? 'rgba(245, 158, 11, 0.22)' : undefined}
-      >
-        <View style={styles.ratioRow}>
-          <View style={styles.flex}>
-            <Text style={[styles.ratioNum, { color: tokens.textPrimary }]}>
-              {ratio.presentCount} / {ratio.maxAllowed}{' '}
-              <Text style={[styles.ratioSub, { color: tokens.textSecondary }]}>
-                children ({room?.targetRatioChildren}:1)
-              </Text>
-            </Text>
-            <Text
-              style={[
-                styles.ratioStatus,
-                { color: ratio.isOverRatio ? Accents.amberAlert : Accents.mint },
-              ]}
-            >
-              {ratio.isOverRatio
-                ? t('teacher.ratioAlert', {
-                    children: ratio.presentCount,
-                    max: ratio.maxAllowed,
-                  })
-                : t('teacher.ratioHealthy', {
-                    children: ratio.presentCount,
-                    target: ratio.maxAllowed,
-                  })}
-            </Text>
-          </View>
-          {ratio.isOverRatio ? (
-            <AlertTriangle size={22} color={Accents.amberAlert} />
-          ) : (
-            <ShieldCheck size={22} color={Accents.mint} />
-          )}
-        </View>
-      </GlassCard>
-
-      {/* Virtualized Child Bubble Grid */}
-      <FlatList
+    <View style={styles.flex}>
+      <FlatList<Child>
+        {...VERTICAL_SCROLL_PROPS}
+        {...getVerticalBounceProps(true)}
         data={roomChildren}
         keyExtractor={(item) => item.id}
         numColumns={2}
         columnWrapperStyle={styles.gridRow}
-        contentContainerStyle={styles.gridContent}
-        showsVerticalScrollIndicator={false}
+        style={styles.flex}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={Accents.aqua}
+            colors={[Accents.aqua, Accents.coral]}
+          />
+        }
+        contentContainerStyle={[
+          styles.gridContent,
+          {
+            paddingTop: insets.top + 8,
+            paddingBottom: tabClearance,
+          },
+        ]}
+        ListHeaderComponent={
+          <View style={styles.headerBlock}>
+            <ScreenShellHeader
+              title={room?.name ?? t('tabs.room')}
+              subtitle="Hold bubble to check in · Tap present to check out"
+              rightSlot={
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('teacher.kioskMode')}
+                  onPress={() => {
+                    haptics.light();
+                    router.push('/kiosk');
+                  }}
+                  style={[
+                    styles.kioskBtn,
+                    { backgroundColor: tokens.glassFillElevated, borderColor: tokens.specularStart },
+                  ]}
+                >
+                  <QrCode size={16} color={Accents.aqua} />
+                </Pressable>
+              }
+            />
+
+            <HorizontalChipRow
+              data={classrooms}
+              keyExtractor={(c) => c.id}
+              selectedKey={room?.id ?? null}
+              edgeBleed={18}
+              accessibilityLabel="Classroom tabs"
+              renderChip={(c) => {
+                const active = c.id === room?.id;
+                return (
+                  <Pressable
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => {
+                      haptics.selection();
+                      setActiveClassroomId(c.id);
+                    }}
+                    style={[
+                      styles.roomPill,
+                      {
+                        backgroundColor: active ? Accents.aqua : tokens.glassFillElevated,
+                        borderColor: active ? Accents.aqua : tokens.specularStart,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.roomPillText, { color: active ? '#FFF' : tokens.textPrimary }]}>
+                      {c.name}
+                    </Text>
+                  </Pressable>
+                );
+              }}
+            />
+
+            <GlassCard
+              style={styles.ratioCard}
+              tintColor={ratio.isOverRatio ? 'rgba(245, 158, 11, 0.22)' : undefined}
+            >
+              <View style={styles.ratioRow}>
+                <View style={styles.flex}>
+                  <Text style={[styles.ratioNum, { color: tokens.textPrimary }]}>
+                    {ratio.presentCount} / {ratio.maxAllowed}{' '}
+                    <Text style={[styles.ratioSub, { color: tokens.textSecondary }]}>
+                      children ({room?.targetRatioChildren}:1)
+                    </Text>
+                  </Text>
+                  <Text
+                    style={[
+                      styles.ratioStatus,
+                      { color: ratio.isOverRatio ? Accents.amberAlert : Accents.mint },
+                    ]}
+                  >
+                    {ratio.isOverRatio
+                      ? t('teacher.ratioAlert', {
+                          children: ratio.presentCount,
+                          max: ratio.maxAllowed,
+                        })
+                      : t('teacher.ratioHealthy', {
+                          children: ratio.presentCount,
+                          target: ratio.maxAllowed,
+                        })}
+                  </Text>
+                </View>
+                {ratio.isOverRatio ? (
+                  <AlertTriangle size={22} color={Accents.amberAlert} />
+                ) : (
+                  <ShieldCheck size={22} color={Accents.mint} />
+                )}
+              </View>
+            </GlassCard>
+          </View>
+        }
         renderItem={({ item }) => {
           const rec = attendance.find((a) => a.childId === item.id);
           return (
@@ -157,6 +191,12 @@ export default function TeacherRoomScreen() {
             />
           );
         }}
+        ListEmptyComponent={
+          <EmptyState
+            title="No children in this room"
+            subtitle="Switch classrooms above to inspect another roster."
+          />
+        }
       />
 
       {/* Check-out + Authorized Pickup Verification Modal */}
@@ -166,7 +206,7 @@ export default function TeacherRoomScreen() {
         animationType="fade"
         onRequestClose={() => setCheckoutChild(null)}
       >
-        <View style={styles.modalBackdrop}>
+        <ModalScrollContainer>
           <GlassCard elevated style={styles.modalCard}>
             <Text style={[styles.modalTitle, { color: tokens.textPrimary }]}>
               Check Out {checkoutChild?.firstName} {checkoutChild?.lastName}
@@ -206,14 +246,15 @@ export default function TeacherRoomScreen() {
               onPress={() => setCheckoutChild(null)}
             />
           </GlassCard>
-        </View>
+        </ModalScrollContainer>
       </Modal>
-    </ScreenShell>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  headerBlock: { gap: 12, marginBottom: 12 },
   kioskBtn: {
     width: 44,
     height: 44,
@@ -221,11 +262,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  roomTabs: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 10,
   },
   roomPill: {
     minHeight: 44,
@@ -239,9 +275,7 @@ const styles = StyleSheet.create({
     fontFamily: FontFamilies.bold,
     fontSize: 13,
   },
-  ratioCard: {
-    marginBottom: 12,
-  },
+  ratioCard: {},
   ratioRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -266,14 +300,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   gridContent: {
-    paddingBottom: 24,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.48)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 20,
+    paddingHorizontal: 18,
   },
   modalCard: {
     width: '100%',
@@ -290,4 +317,3 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
 });
-

@@ -16,7 +16,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Fingerprint } from 'lucide-react-native';
 import React, { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, StyleSheet, Text, View } from 'react-native';
+import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -24,6 +24,7 @@ import '@/lib/i18n';
 import { AuroraBackground, GlassButton, GlassCard, useTinyTheme, FontFamilies } from '@/design-system';
 import { parseTinyOsUrl } from '@/lib/auth/deepLinks';
 import { mmkvPersister, queryClient } from '@/lib/queryClient';
+import { VERTICAL_SCROLL_PROPS } from '@/lib/scrollDefaults';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { useAppStore } from '@/stores/appStore';
 import { useAuthStore } from '@/stores/authStore';
@@ -87,24 +88,32 @@ function BiometricLockOverlay() {
   return (
     <View style={[StyleSheet.absoluteFill, styles.lockOverlay]}>
       <AuroraBackground />
-      <GlassCard elevated style={styles.lockCard}>
-        <Fingerprint size={44} color="#FF6B5B" style={styles.lockIcon} />
-        <Text style={[styles.lockTitle, { color: tokens.textPrimary }]}>
-          {t('auth.biometricTitle')}
-        </Text>
-        <Text style={[styles.lockSub, { color: tokens.textSecondary }]}>
-          {t('auth.biometricPrompt')}
-        </Text>
-        <GlassButton label={t('auth.biometricButton')} onPress={unlock} />
-        <GlassButton
-          label="Sign Out"
-          variant="glass"
-          onPress={async () => {
-            await useAuthStore.getState().signOut('user');
-            router.replace('/(auth)/signed-out');
-          }}
-        />
-      </GlassCard>
+      <ScrollView
+        {...VERTICAL_SCROLL_PROPS}
+        alwaysBounceVertical={false}
+        overScrollMode="never"
+        style={styles.flex}
+        contentContainerStyle={styles.lockScroll}
+      >
+        <GlassCard elevated style={styles.lockCard}>
+          <Fingerprint size={44} color="#FF6B5B" style={styles.lockIcon} />
+          <Text style={[styles.lockTitle, { color: tokens.textPrimary }]}>
+            {t('auth.biometricTitle')}
+          </Text>
+          <Text style={[styles.lockSub, { color: tokens.textSecondary }]}>
+            {t('auth.biometricPrompt')}
+          </Text>
+          <GlassButton label={t('auth.biometricButton')} onPress={unlock} />
+          <GlassButton
+            label="Sign Out"
+            variant="glass"
+            onPress={async () => {
+              await useAuthStore.getState().signOut('user');
+              router.replace('/(auth)/signed-out');
+            }}
+          />
+        </GlassCard>
+      </ScrollView>
     </View>
   );
 }
@@ -289,6 +298,9 @@ const styles = StyleSheet.create({
   },
   lockOverlay: {
     zIndex: 99,
+  },
+  lockScroll: {
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,

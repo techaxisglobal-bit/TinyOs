@@ -73,6 +73,8 @@
   },
   "scripts": {
     "start": "expo start",
+    "build": "expo export --platform web",
+    "start:web": "node ./scripts/serve-web.mjs",
     "reset-project": "node ./scripts/reset-project.js",
     "android": "expo run:android",
     "ios": "expo run:ios",

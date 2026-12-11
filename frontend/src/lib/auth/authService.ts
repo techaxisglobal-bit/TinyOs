@@ -1,0 +1,669 @@
+import {
+  GoogleSignin,
+  isCancelledResponse,
+  isErrorWithCode,
+  isSuccessResponse,
+  statusCodes,
+} from '@react-native-google-signin/google-signin';
+import type { User } from '@supabase/supabase-js';
+import * as AppleAuthentication from 'expo-apple-authentication';
+import Constants from 'expo-constants';
+import * as Crypto from 'expo-crypto';
+import { Platform } from 'react-native';
+
+import {
+  APPLE_AUTH_CODE_KEY,
+  clearSecureSessionTokens,
+  getSecureValue,
+  isSupabaseConfigured,
+  setSecureValue,
+  supabase,
+} from '@/lib/supabase';
+import type { AuthProviderId, Membership, UserRole } from '@/lib/types/domain';
+
+function requireSupabase(): void {
+  if (!isSupabaseConfigured) {
+    throw new Error('Authentication service is not configured.');
+  }
+}
+
+function getExtraAuthConfig(): {
+  googleWebClientId?: string;
+  googleIosClientId?: string;
+} {
+  const extra = Constants.expoConfig?.extra as
+    | { auth?: { googleWebClientId?: string; googleIosClientId?: string } }
+    | undefined;
+  return extra?.auth ?? {};
+}
+
+let googleConfiguredForKey = '';
+
+function ensureGoogleConfigured(): { webClientId: string; iosClientId?: string } {
+  const extraAuth = getExtraAuthConfig();
+  const webClientId = (
+    process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ??
+    extraAuth.googleWebClientId ??
+    ''
+  ).trim();
+  const iosClientId = (
+    process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ??
+    extraAuth.googleIosClientId ??
+    ''
+  ).trim();
+
+  if (!webClientId || webClientId.includes('your-web-client-id')) {
+    throw new Error('GOOGLE_WEB_CLIENT_ID is not configured.');
+  }
+
+  const configKey = `${webClientId}|${iosClientId}`;
+  if (googleConfiguredForKey !== configKey) {
+    GoogleSignin.configure({
+      webClientId,
+      iosClientId: iosClientId || undefined,
+      scopes: ['profile', 'email'],
+      offlineAccess: false,
+    });
+    googleConfiguredForKey = configKey;
+  }
+
+  return { webClientId, iosClientId: iosClientId || undefined };
+}
+
+export function extractLinkedProviders(user: User | null | undefined): AuthProviderId[] {
+  if (!user) return [];
+  const found = new Set<AuthProviderId>();
+  const appProviders = user.app_metadata?.providers;
+  if (Array.isArray(appProviders)) {
+    for (const p of appProviders) {
+      if (p === 'email' || p === 'google' || p === 'apple') {
+        found.add(p);
+      }
+    }
+  }
+  const singleProvider = user.app_metadata?.provider;
+  if (singleProvider === 'email' || singleProvider === 'google' || singleProvider === 'apple') {
+    found.add(singleProvider);
+  }
+  if (Array.isArray(user.identities)) {
+    for (const id of user.identities) {
+      if (id.provider === 'email' || id.provider === 'google' || id.provider === 'apple') {
+        found.add(id.provider);
+      }
+    }
+  }
+  if (found.size === 0 && user.email) {
+    found.add('email');
+  }
+  return Array.from(found);
+}
+
+export type OAuthSignInResult =
+  | {
+      canceled: true;
+    }
+  | {
+      canceled: false;
+      session: import('@supabase/supabase-js').Session | null;
+      user: User;
+      fullName?: string;
+      email?: string;
+      provider: 'google' | 'apple';
+      isPrivateRelay?: boolean;
+    };
+
+export const authService = {
+  async signInWithPassword(email: string, password: string) {
+    requireSupabase();
+    const cleanEmail = email.trim().toLowerCase();
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: cleanEmail,
+      password,
+    });
+    if (error || !data.user) {
+      throw error ?? new Error('Invalid login credentials');
+    }
+    return { session: data.session, user: data.user };
+  },
+
+  async signUpWithEmail(
+    email: string,
+    password: string,
+    fullName: string,
+    acceptTerms = true,
+    requestedRole: UserRole = 'parent'
+  ) {
+    requireSupabase();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanName = fullName.trim();
+    const { data, error } = await supabase.auth.signUp({
+      email: cleanEmail,
+      password,
+      options: {
+        emailRedirectTo: 'tinyos://verify-email',
+        data: {
+          full_name: cleanName,
+          requested_role: requestedRole,
+          accept_terms: acceptTerms,
+          consent_signed_at: acceptTerms ? new Date().toISOString() : null,
+          auth_provider: 'email',
+        },
+      },
+    });
+    if (error) {
+      throw error;
+    }
+    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      throw new Error('User already registered');
+    }
+    if (!data.user) {
+      throw new Error('Could not create account.');
+    }
+    return {
+      session: data.session,
+      user: data.user,
+      needsEmailVerification: !data.session,
+    };
+  },
+
+  async verifyEmailOtp(email: string, token: string) {
+    requireSupabase();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanToken = token.replace(/\D/g, '').slice(0, 6);
+    const { data, error } = await supabase.auth.verifyOtp({
+      email: cleanEmail,
+      token: cleanToken,
+      type: 'email',
+    });
+    if (error || !data.user) {
+      throw error ?? new Error('Invalid or expired verification code.');
+    }
+    return { session: data.session, user: data.user };
+  },
+
+  async verifyRecoveryOtp(email: string, token: string) {
+    requireSupabase();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanToken = token.replace(/\D/g, '').slice(0, 6);
+    const { data, error } = await supabase.auth.verifyOtp({
+      email: cleanEmail,
+      token: cleanToken,
+      type: 'recovery',
+    });
+    if (error || !data.user) {
+      throw error ?? new Error('Invalid or expired recovery code.');
+    }
+    return { session: data.session, user: data.user };
+  },
+
+  async signInWithApple(): Promise<OAuthSignInResult> {
+    requireSupabase();
+    if (Platform.OS !== 'ios') {
+      throw new Error('Sign in with Apple is available on iOS devices.');
+    }
+
+    const rawNonce = Crypto.randomUUID();
+    const hashedNonce = await Crypto.digestStringAsync(
+      Crypto.CryptoDigestAlgorithm.SHA256,
+      rawNonce
+    );
+
+    let credential: AppleAuthentication.AppleAuthenticationCredential;
+    try {
+      credential = await AppleAuthentication.signInAsync({
+        requestedScopes: [
+          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+          AppleAuthentication.AppleAuthenticationScope.EMAIL,
+        ],
+        nonce: hashedNonce,
+      });
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : '';
+      if (code === 'ERR_REQUEST_CANCELED' || code === 'ERR_CANCELED') {
+        return { canceled: true };
+      }
+      throw err;
+    }
+
+    if (!credential.identityToken) {
+      throw new Error('Apple sign-in did not return an identity token.');
+    }
+
+    if (credential.authorizationCode) {
+      await setSecureValue(APPLE_AUTH_CODE_KEY, credential.authorizationCode).catch(() => {});
+    }
+
+    const { data, error } = await supabase.auth.signInWithIdToken({
+      provider: 'apple',
+      token: credential.identityToken,
+      nonce: rawNonce,
+    });
+    if (error || !data.user) {
+      throw error ?? new Error('Unable to complete Sign in with Apple.');
+    }
+
+    // Apple only reveals fullName & email on the VERY FIRST sign-in; persist immediately.
+    const firstSignInName = [
+      credential.fullName?.givenName,
+      credential.fullName?.middleName,
+      credential.fullName?.familyName,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+
+    if (firstSignInName) {
+      await supabase.auth
+        .updateUser({
+          data: {
+            full_name: firstSignInName,
+            auth_provider: 'apple',
+          },
+        })
+        .catch(() => {});
+    }
+
+    const resolvedEmail = credential.email ?? data.user.email ?? undefined;
+    const isPrivateRelay = Boolean(resolvedEmail?.toLowerCase().endsWith('@privaterelay.appleid.com'));
+    const existingName =
+      typeof data.user.user_metadata?.full_name === 'string'
+        ? data.user.user_metadata.full_name.trim()
+        : '';
+
+    return {
+      canceled: false,
+      session: data.session,
+      user: data.user,
+      fullName: firstSignInName || existingName || undefined,
+      email: resolvedEmail,
+      provider: 'apple',
+      isPrivateRelay,
+    };
+  },
+
+  async signInWithGoogle(): Promise<OAuthSignInResult> {
+    requireSupabase();
+    ensureGoogleConfigured();
+
+    let response: Awaited<ReturnType<typeof GoogleSignin.signIn>>;
+    try {
+      if (Platform.OS === 'android') {
+        await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+      }
+      response = await GoogleSignin.signIn();
+    } catch (err) {
+      if (isErrorWithCode(err)) {
+        if (err.code === statusCodes.SIGN_IN_CANCELLED) {
+          return { canceled: true };
+        }
+        if (err.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
+          throw new Error('Google Play Services is unavailable on this device.');
+        }
+      }
+      throw err;
+    }
+
+    if (isCancelledResponse(response)) {
+      return { canceled: true };
+    }
+
+    if (!isSuccessResponse(response) || !response.data.idToken) {
+      throw new Error('Google sign-in did not return an identity token.');
+    }
+
+    const { data, error } = await supabase.auth.signInWithIdToken({
+      provider: 'google',
+      token: response.data.idToken,
+    });
+    if (error || !data.user) {
+      throw error ?? new Error('Unable to complete Google sign-in.');
+    }
+
+    const googleName = response.data.user.name?.trim() ?? '';
+    const existingName =
+      typeof data.user.user_metadata?.full_name === 'string'
+        ? data.user.user_metadata.full_name.trim()
+        : '';
+    if (googleName && !existingName) {
+      await supabase.auth
+        .updateUser({
+          data: {
+            full_name: googleName,
+            auth_provider: 'google',
+          },
+        })
+        .catch(() => {});
+    }
+
+    return {
+      canceled: false,
+      session: data.session,
+      user: data.user,
+      fullName: googleName || existingName || undefined,
+      email: response.data.user.email ?? data.user.email ?? undefined,
+      provider: 'google',
+    };
+  },
+
+  async registerParentProfile(payload: {
+    fullName: string;
+    acceptTerms: boolean;
+    timezone?: string;
+  }) {
+    requireSupabase();
+    const { data, error } = await supabase.functions.invoke('parent-register', {
+      body: payload,
+    });
+    if (error) throw error;
+    return data as { ok: true; organizationId: string; role: 'parent' };
+  },
+
+  async requestPasswordReset(email: string) {
+    requireSupabase();
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
+      redirectTo: 'tinyos://reset-password',
+    });
+    if (error) throw error;
+  },
+
+  async updatePassword(newPassword: string) {
+    requireSupabase();
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) throw error;
+  },
+
+  async changePassword(currentPassword: string, newPassword: string) {
+    requireSupabase();
+    const { data: userData, error: userErr } = await supabase.auth.getUser();
+    if (userErr || !userData.user?.email) {
+      throw userErr ?? new Error('Session unavailable.');
+    }
+    const verify = await supabase.auth.signInWithPassword({
+      email: userData.user.email,
+      password: currentPassword,
+    });
+    if (verify.error) {
+      throw verify.error;
+    }
+    const { error: updateErr } = await supabase.auth.updateUser({ password: newPassword });
+    if (updateErr) throw updateErr;
+  },
+
+  async resendVerificationEmail(email: string) {
+    requireSupabase();
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: email.trim().toLowerCase(),
+      options: { emailRedirectTo: 'tinyos://verify-email' },
+    });
+    if (error) throw error;
+  },
+
+  async checkEmailVerified(): Promise<boolean> {
+    if (!isSupabaseConfigured) return false;
+    await supabase.auth.refreshSession().catch(() => {});
+    const { data, error } = await supabase.auth.getUser();
+    if (error || !data.user) return false;
+    return Boolean(data.user.email_confirmed_at);
+  },
+
+  async getSessionSnapshot() {
+    if (!isSupabaseConfigured) return { session: null, user: null };
+    const { data: sessionData, error } = await supabase.auth.getSession();
+    if (error || !sessionData.session) {
+      return { session: null, user: null };
+    }
+    const { data: userData, error: userError } = await supabase.auth.getUser();
+    if (userError || !userData.user) {
+      return { session: null, user: null };
+    }
+    return { session: sessionData.session, user: userData.user };
+  },
+
+  async checkAdminMfaRequired(): Promise<{ required: boolean; factorId?: string }> {
+    if (!isSupabaseConfigured) return { required: false };
+    const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (data?.nextLevel === 'aal2' && data.currentLevel !== 'aal2') {
+      const factors = await supabase.auth.mfa.listFactors();
+      const totp = factors.data?.totp?.[0];
+      if (totp) return { required: true, factorId: totp.id };
+    }
+    return { required: false };
+  },
+
+  async verifyTotpCode(factorId: string, code: string) {
+    requireSupabase();
+    const challenge = await supabase.auth.mfa.challenge({ factorId });
+    if (challenge.error) throw challenge.error;
+    const verify = await supabase.auth.mfa.verify({
+      factorId,
+      challengeId: challenge.data.id,
+      code,
+    });
+    if (verify.error) throw verify.error;
+    return true;
+  },
+
+  async enrollTotp() {
+    requireSupabase();
+    const { data, error } = await supabase.auth.mfa.enroll({ factorType: 'totp' });
+    if (error || !data) throw error ?? new Error('Could not start MFA setup');
+    return {
+      factorId: data.id,
+      secret: data.totp.secret,
+      uri: data.totp.uri,
+    };
+  },
+
+  async saveParentKioskPin(pin: string) {
+    requireSupabase();
+    const { error } = await supabase.rpc('set_parent_kiosk_pin', { p_pin: pin });
+    if (error) throw error;
+  },
+
+  async createOrganization(payload: {
+    fullName: string;
+    centerName: string;
+    country: string;
+    timezone: string;
+    locale: 'en' | 'es';
+    firstClassroom?: {
+      name: string;
+      ageGroup: 'infant' | 'toddler' | 'preschool' | 'after_school';
+      capacity: number;
+      targetRatioChildren: number;
+    };
+  }) {
+    requireSupabase();
+    const { data, error } = await supabase.functions.invoke('org-create', { body: payload });
+    if (error) throw error;
+    return data;
+  },
+
+  async lookupInvite(code: string) {
+    requireSupabase();
+    const { data, error } = await supabase.functions.invoke('invite-lookup', {
+      body: { code },
+    });
+    if (error) throw error;
+    return data;
+  },
+
+  async redeemInvite(code: string, childNameConfirmation?: string) {
+    requireSupabase();
+    const { data, error } = await supabase.functions.invoke('invite-redeem', {
+      body: { code, childNameConfirmation },
+    });
+    if (error) throw error;
+    return data;
+  },
+
+  async redeemInvitationCode(code: string) {
+    requireSupabase();
+    const { data, error } = await supabase.rpc('redeem_invitation', { code });
+    if (error) throw error;
+    return data as { ok: true; role: 'parent' | 'teacher' | 'center_admin'; center_id: string };
+  },
+
+  async createInvite(payload: {
+    organizationId: string;
+    role: 'teacher' | 'parent';
+    deliveryChannel: 'email' | 'sms' | 'code';
+    email?: string;
+    phone?: string;
+    classroomId?: string;
+    childId?: string;
+    expiresInHours: number;
+  }) {
+    requireSupabase();
+    const { data, error } = await supabase.functions.invoke('invite-create', { body: payload });
+    if (error) throw error;
+    return data;
+  },
+
+  async revokeInvite(inviteId: string) {
+    requireSupabase();
+    const { data, error } = await supabase.functions.invoke('invite-revoke', {
+      body: { inviteId },
+    });
+    if (error) throw error;
+    return data;
+  },
+
+  async fetchAuthoritativeMemberships(userId: string) {
+    if (!isSupabaseConfigured) {
+      return null;
+    }
+    const [profileRes, rolesRes, guardiansRes, userRes] = await Promise.all([
+      supabase
+        .from('users')
+        .select(
+          'id, organization_id, email, full_name, phone, locale, biometric_enabled, auto_lock_minutes, quiet_hours_start, quiet_hours_end, notification_preferences'
+        )
+        .eq('id', userId)
+        .maybeSingle(),
+      supabase
+        .from('roles')
+        .select('id, organization_id, role, status, is_owner, site_id, classroom_ids, organizations(name)')
+        .eq('user_id', userId)
+        .eq('status', 'active'),
+      supabase
+        .from('guardians')
+        .select('child_id, consent_signed_at')
+        .eq('user_id', userId),
+      supabase.auth.getUser(),
+    ]);
+
+    if (rolesRes.error) {
+      throw rolesRes.error;
+    }
+
+    const authUser = userRes.data?.user;
+    const childIds = (guardiansRes.data ?? []).map((g) => g.child_id);
+    const consentFromGuardians = (guardiansRes.data ?? []).find((g) => g.consent_signed_at)?.consent_signed_at;
+    const consentFromMeta =
+      typeof authUser?.user_metadata?.consent_signed_at === 'string'
+        ? authUser.user_metadata.consent_signed_at
+        : null;
+    const consentSignedAt = consentFromGuardians ?? consentFromMeta ?? null;
+
+    let memberships: Membership[] = (rolesRes.data ?? []).map((r) => {
+      const orgRel = Array.isArray(r.organizations) ? r.organizations[0] : r.organizations;
+      return {
+        id: r.id,
+        organizationId: r.organization_id,
+        organizationName: orgRel?.name ?? 'TinyOs Center',
+        role: r.role as UserRole,
+        isOwner: Boolean(r.is_owner),
+        siteId: r.site_id ?? undefined,
+        classroomIds: Array.isArray(r.classroom_ids) ? r.classroom_ids : [],
+        childIds: r.role === 'parent' ? childIds : [],
+        status: 'active',
+      };
+    });
+
+    if (memberships.length === 0) {
+      const profilesTable = supabase.from('profiles') as { select?: unknown } | null | undefined;
+      const partFProfileRes =
+        typeof profilesTable?.select === 'function'
+          ? await supabase
+              .from('profiles')
+              .select('id, center_id, organization_id, role, onboarding_completed')
+              .eq('id', userId)
+              .maybeSingle()
+          : { data: null };
+      const pf = partFProfileRes.data;
+      const centerId = pf?.center_id ?? pf?.organization_id;
+      if (pf?.onboarding_completed && centerId) {
+        const mappedRole: UserRole =
+          pf.role === 'center_admin'
+            ? 'director'
+            : pf.role === 'teacher'
+              ? 'teacher'
+              : 'parent';
+        memberships = [
+          {
+            id: `profile-${pf.id}`,
+            organizationId: centerId,
+            organizationName: 'TinyOs Center',
+            role: mappedRole,
+            isOwner: pf.role === 'center_admin',
+            classroomIds: [],
+            childIds: mappedRole === 'parent' ? childIds : [],
+            status: 'active',
+          },
+        ];
+      }
+    }
+
+    return {
+      profile: profileRes.data,
+      memberships,
+      consentSignedAt,
+      linkedProviders: extractLinkedProviders(authUser),
+      authUser,
+    };
+  },
+
+  async deleteAccount(options?: { currentPassword?: string; organizationId?: string }) {
+    requireSupabase();
+    const { data: userData, error: userErr } = await supabase.auth.getUser();
+    if (userErr || !userData.user) {
+      throw userErr ?? new Error('Not signed in.');
+    }
+
+    if (options?.currentPassword && userData.user.email) {
+      const reauth = await supabase.auth.signInWithPassword({
+        email: userData.user.email,
+        password: options.currentPassword,
+      });
+      if (reauth.error) {
+        throw reauth.error;
+      }
+    }
+
+    const appleAuthorizationCode = (await getSecureValue(APPLE_AUTH_CODE_KEY)) ?? undefined;
+    const { data, error } = await supabase.functions.invoke('privacy-export-delete', {
+      body: {
+        action: 'delete_account',
+        organizationId: options?.organizationId,
+        appleAuthorizationCode,
+      },
+    });
+    if (error) {
+      throw error;
+    }
+
+    await this.signOut();
+    return data as { ok: true; status: 'deleted'; appleTokenRevoked?: boolean };
+  },
+
+  async signOut() {
+    await GoogleSignin.signOut().catch(() => {});
+    if (isSupabaseConfigured) {
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+    }
+    await clearSecureSessionTokens();
+  },
+};

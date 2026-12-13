@@ -414,11 +414,21 @@ export const authService = {
     if (error || !sessionData.session) {
       return { session: null, user: null };
     }
-    const { data: userData, error: userError } = await supabase.auth.getUser();
-    if (userError || !userData.user) {
-      return { session: null, user: null };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const userResult = await Promise.race([
+        supabase.auth.getUser(),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), 4500);
+        }),
+      ]);
+      if (!userResult || userResult.error || !userResult.data.user) {
+        return { session: null, user: null };
+      }
+      return { session: sessionData.session, user: userResult.data.user };
+    } finally {
+      if (timer) clearTimeout(timer);
     }
-    return { session: sessionData.session, user: userData.user };
   },
 
   async checkAdminMfaRequired(): Promise<{ required: boolean; factorId?: string }> {

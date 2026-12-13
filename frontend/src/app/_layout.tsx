@@ -25,7 +25,7 @@ import { Appearance, AppState, Platform, StyleSheet, Text, TurboModuleRegistry, 
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import Animated, { FadeOut, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
-import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaProvider, initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { KeyboardControllerMountedContext } from '@/components/KeyboardAwareScreen';
 import { AuthProvider } from '@/hooks/useAuth';
@@ -373,7 +373,7 @@ function AppKeyboardProvider({ children }: { children: React.ReactElement }) {
   );
 }
 
-export default function RootLayout() {
+function RootLayoutShell() {
   const { colors, isDark, navigationTheme, themePreference } = useTheme();
   const setOnline = useAppStore((s) => s.setOnline);
   const authInitialized = useAuthStore((s) => s.initialized);
@@ -392,19 +392,32 @@ export default function RootLayout() {
     SystemUI.setBackgroundColorAsync(colors.background).catch(() => { });
   }, [colors.background, themePreference]);
 
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     Nunito_400Regular,
     Nunito_500Medium,
     Nunito_600SemiBold,
     Nunito_700Bold,
     Nunito_800ExtraBold,
   });
+  const fontsReady = fontsLoaded || Boolean(fontError);
 
   useEffect(() => {
-    if (fontsLoaded && authInitialized) {
+    if (fontsReady && authInitialized) {
       SplashScreen.hideAsync().catch(() => { });
     }
-  }, [authInitialized, fontsLoaded]);
+  }, [authInitialized, fontsReady]);
+
+  // Safety guard so a slow/hung startup network check can never trap users on native splash
+  useEffect(() => {
+    if (process.env.JEST_WORKER_ID) return;
+    const fallbackTimer = setTimeout(() => {
+      if (!useAuthStore.getState().initialized) {
+        useAuthStore.setState({ initialized: true });
+      }
+      SplashScreen.hideAsync().catch(() => { });
+    }, 5000);
+    return () => clearTimeout(fallbackTimer);
+  }, []);
 
   useEffect(() => {
     const unsub = NetInfo.addEventListener((state) => {
@@ -447,32 +460,30 @@ export default function RootLayout() {
     };
   }, [checkInactivityLock, recordBackgrounded]);
 
-  if (!fontsLoaded || !authInitialized) {
+  if (!fontsReady || !authInitialized) {
     return null;
   }
 
   return (
-    <AuthProvider>
-      <AppKeyboardProvider>
-        <SafeAreaProvider>
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <GestureHandlerRootView style={[styles.flex, { backgroundColor: colors.background }]}>
-        <PersistQueryClientProvider
-          client={queryClient}
-          persistOptions={{ persister: mmkvPersister }}
-        >
-          <SafeStripeWrapper>
-            <ThemeProvider value={navigationTheme}>
-              <View style={[styles.flex, { backgroundColor: colors.background }]}>
-                <AuroraBackground />
-                <StatusBar style="auto" />
-                <Stack
-                  screenOptions={{
-                    headerShown: false,
-                    contentStyle: { backgroundColor: colors.background },
-                    animation: Platform.OS === 'ios' ? 'default' : 'slide_from_right',
-                    gestureEnabled: true,
-                  }}
-                >
+      <PersistQueryClientProvider
+        client={queryClient}
+        persistOptions={{ persister: mmkvPersister }}
+      >
+        <SafeStripeWrapper>
+          <ThemeProvider value={navigationTheme}>
+            <View style={[styles.flex, { backgroundColor: colors.background }]}>
+              <AuroraBackground />
+              <StatusBar style="auto" />
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  contentStyle: { backgroundColor: colors.background },
+                  animation: Platform.OS === 'ios' ? 'default' : 'slide_from_right',
+                  gestureEnabled: true,
+                }}
+              >
                   <Stack.Screen name="index" options={{ animation: 'fade', contentStyle: { backgroundColor: isDark ? colors.background : 'transparent' } }} />
                   <Stack.Screen name="(auth)" options={{ animation: 'fade', contentStyle: { backgroundColor: isDark ? colors.background : 'transparent' } }} />
                   <Stack.Screen name="(parent)" options={{ animation: 'fade', contentStyle: { backgroundColor: isDark ? colors.background : 'transparent' } }} />
@@ -506,7 +517,15 @@ export default function RootLayout() {
           </SafeStripeWrapper>
         </PersistQueryClientProvider>
       </GestureHandlerRootView>
-        </SafeAreaProvider>
+    </SafeAreaProvider>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <AuthProvider>
+      <AppKeyboardProvider>
+        <RootLayoutShell />
       </AppKeyboardProvider>
     </AuthProvider>
   );

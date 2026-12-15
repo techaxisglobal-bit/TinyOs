@@ -118,6 +118,12 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "1d619eb9-ff92-4173-80d5-c0ba8397b800"
+      }
+    },
+    "owner": "techaxisgloba"
   }
 }

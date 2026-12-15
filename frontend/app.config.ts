@@ -2,7 +2,7 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 const DEFAULT_GOOGLE_IOS_URL_SCHEME = 'com.googleusercontent.apps.placeholder-tinyos-ios';
 
-function resolveGoogleIosUrlScheme(): string {
+function resolveGoogleIosUrlScheme(basePlugins: NonNullable<ExpoConfig['plugins']>): string {
   const fromEnv = process.env.EXPO_PUBLIC_GOOGLE_IOS_URL_SCHEME?.trim();
   if (fromEnv && fromEnv.startsWith('com.googleusercontent.apps.')) {
     return fromEnv;
@@ -14,12 +14,24 @@ function resolveGoogleIosUrlScheme(): string {
       return `com.googleusercontent.apps.${prefix}`;
     }
   }
+  for (const entry of basePlugins) {
+    if (Array.isArray(entry) && entry[0] === '@react-native-google-signin/google-signin') {
+      const existingScheme = (entry[1] as { iosUrlScheme?: string } | undefined)?.iosUrlScheme?.trim();
+      if (
+        existingScheme &&
+        existingScheme.startsWith('com.googleusercontent.apps.') &&
+        existingScheme !== DEFAULT_GOOGLE_IOS_URL_SCHEME
+      ) {
+        return existingScheme;
+      }
+    }
+  }
   return DEFAULT_GOOGLE_IOS_URL_SCHEME;
 }
 
 export default ({ config }: ConfigContext): ExpoConfig => {
-  const googleIosUrlScheme = resolveGoogleIosUrlScheme();
   const basePlugins = config.plugins ?? [];
+  const googleIosUrlScheme = resolveGoogleIosUrlScheme(basePlugins);
   const filteredPlugins = basePlugins.filter((entry) => {
     const pluginName = Array.isArray(entry) ? entry[0] : entry;
     return pluginName !== '@react-native-google-signin/google-signin';

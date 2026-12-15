@@ -2,7 +2,8 @@
 -- Strict tenant_id (organization_id) on every tenant-scoped row.
 -- Append-only guarantees on ledger_entries and audit_logs.
 
-CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+CREATE SCHEMA IF NOT EXISTS extensions;
+CREATE EXTENSION IF NOT EXISTS "pgcrypto" WITH SCHEMA extensions;
 
 -- ============================================================================
 -- HELPER TRIGGERS
@@ -166,7 +167,7 @@ CREATE TABLE public.authorized_pickups (
   relationship TEXT NOT NULL,
   phone TEXT NOT NULL,
   verification_pin_hash TEXT NOT NULL,
-  qr_token TEXT UNIQUE NOT NULL DEFAULT encode(gen_random_bytes(16), 'hex'),
+  qr_token TEXT UNIQUE NOT NULL DEFAULT encode(extensions.gen_random_bytes(16), 'hex'),
   photo_path TEXT,
   is_active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -391,7 +392,7 @@ CREATE TABLE public.invites (
   child_id UUID REFERENCES public.children(id) ON DELETE SET NULL,
   email TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('parent', 'teacher', 'director')),
-  token TEXT UNIQUE NOT NULL DEFAULT encode(gen_random_bytes(16), 'hex'),
+  token TEXT UNIQUE NOT NULL DEFAULT encode(extensions.gen_random_bytes(16), 'hex'),
   expires_at TIMESTAMPTZ NOT NULL DEFAULT (now() + interval '7 days'),
   redeemed_by UUID REFERENCES public.users(id),
   redeemed_at TIMESTAMPTZ,

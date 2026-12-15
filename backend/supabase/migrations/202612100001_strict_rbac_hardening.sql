@@ -172,7 +172,7 @@ CREATE OR REPLACE FUNCTION public.set_parent_kiosk_pin(p_pin TEXT)
 RETURNS VOID
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_hash TEXT;
@@ -193,7 +193,7 @@ BEGIN
     RAISE EXCEPTION 'Kiosk PIN must be 4 to 6 digits';
   END IF;
 
-  v_hash := crypt(p_pin, gen_salt('bf'));
+  v_hash := extensions.crypt(p_pin, extensions.gen_salt('bf'));
 
   UPDATE public.users
   SET parent_kiosk_pin_hash = v_hash,

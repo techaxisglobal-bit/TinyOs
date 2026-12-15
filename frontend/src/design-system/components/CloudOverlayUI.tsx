@@ -151,7 +151,7 @@ export function CloudBottomSheet({
               onScroll={handleScroll}
               scrollEventThrottle={16}
               keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="interactive"
+              keyboardDismissMode="on-drag"
               automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
               showsVerticalScrollIndicator={false}
               bounces={false}
@@ -159,9 +159,7 @@ export function CloudBottomSheet({
               nestedScrollEnabled
               contentContainerStyle={styles.sheetScroll}
             >
-              <Pressable accessible={false} onPress={Keyboard.dismiss}>
-                {children}
-              </Pressable>
+              {children}
             </ScrollView>
           </Animated.View>
         </KeyboardAvoidingView>

@@ -1,7 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import React, { useMemo } from 'react';
 import {
-  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -9,6 +8,7 @@ import {
   ScrollView,
   StyleSheet,
   useWindowDimensions,
+  View,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
@@ -92,7 +92,7 @@ export function KeyboardModal({
         >
           <Pressable
             accessible={false}
-            onPress={Keyboard.dismiss}
+            onPress={onClose}
             style={StyleSheet.absoluteFill}
           />
 
@@ -113,7 +113,7 @@ export function KeyboardModal({
               onScroll={handleScroll}
               scrollEventThrottle={16}
               keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="interactive"
+              keyboardDismissMode="on-drag"
               automaticallyAdjustKeyboardInsets={false}
               showsVerticalScrollIndicator={false}
               bounces={false}
@@ -121,9 +121,9 @@ export function KeyboardModal({
               nestedScrollEnabled
               contentContainerStyle={styles.scrollBody}
             >
-              <Pressable accessible={false} onPress={Keyboard.dismiss} style={styles.formGap}>
+              <View style={styles.formGap}>
                 {children}
-              </Pressable>
+              </View>
             </ScrollView>
           </GlassCard>
         </KeyboardAvoidingView>

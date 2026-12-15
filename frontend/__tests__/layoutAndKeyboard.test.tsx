@@ -97,9 +97,7 @@ describe('Layout, Input, and Keyboard Fixes', () => {
     expect(multiRef.current).toBeTruthy();
   });
 
-  it('renders KeyboardFormView with keyboardShouldPersistTaps="handled" and tap-outside dismiss', async () => {
-    const dismissSpy = jest.spyOn(Keyboard, 'dismiss').mockImplementation(jest.fn());
-
+  it('renders KeyboardFormView with keyboardShouldPersistTaps="handled", keyboardDismissMode="on-drag", and no full-screen Keyboard.dismiss Pressable wrapper', async () => {
     const { container, getByTestId } = await render(
       <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
         <KeyboardFormView>
@@ -109,20 +107,22 @@ describe('Layout, Input, and Keyboard Fixes', () => {
     );
 
     const scrollViews = container.queryAll(
-      (node) => node.props.keyboardShouldPersistTaps === 'handled'
+      (node) =>
+        node.props.keyboardShouldPersistTaps === 'handled' &&
+        node.props.keyboardDismissMode === 'on-drag'
     );
     expect(scrollViews.length).toBeGreaterThanOrEqual(1);
 
-    // Walk up from TextInput to find the Keyboard.dismiss Pressable wrapper
+    // Ensure NO full-screen Pressable calling Keyboard.dismiss wraps TextInput
     let cursor = getByTestId('form-field').parent;
-    while (cursor && cursor.props.accessible !== false) {
+    let foundDismissPressable = false;
+    while (cursor) {
+      if (cursor.props.onPress === Keyboard.dismiss) {
+        foundDismissPressable = true;
+      }
       cursor = cursor.parent;
     }
-    expect(cursor).toBeTruthy();
-    await fireEvent.press(cursor!);
-    expect(dismissSpy).toHaveBeenCalled();
-
-    dismissSpy.mockRestore();
+    expect(foundDismissPressable).toBe(false);
   });
 
   it('renders KeyboardModal with portrait & landscape orientation support and handled ScrollView taps', async () => {
@@ -486,7 +486,7 @@ describe('Safe Area, Tab Bar Clearance, Alert Positioning, and Saplings Screen L
         const scrollers = view.container.queryAll(
           (node) =>
             node.props.keyboardShouldPersistTaps === 'handled' &&
-            node.props.keyboardDismissMode === 'interactive'
+            node.props.keyboardDismissMode === 'on-drag'
         );
         expect(scrollers.length).toBeGreaterThanOrEqual(1);
 
@@ -518,7 +518,7 @@ describe('Safe Area, Tab Bar Clearance, Alert Positioning, and Saplings Screen L
       const sheetScrollers = sheetView.container.queryAll(
         (node) =>
           node.props.keyboardShouldPersistTaps === 'handled' &&
-          node.props.keyboardDismissMode === 'interactive'
+          node.props.keyboardDismissMode === 'on-drag'
       );
       expect(sheetScrollers.length).toBeGreaterThanOrEqual(1);
       await sheetView.unmount();
@@ -691,7 +691,7 @@ describe('Safe Area, Tab Bar Clearance, Alert Positioning, and Saplings Screen L
       const list = view.getByTestId(screen.testID);
       expect(list).toBeTruthy();
       expect(list.props.keyboardShouldPersistTaps).toBe('handled');
-      expect(list.props.keyboardDismissMode).toBe('interactive');
+      expect(list.props.keyboardDismissMode).toBe('on-drag');
       expect(list.props.bounces).toBe(RN.Platform.OS === 'ios');
       expect(list.props.overScrollMode).toBe('auto');
       expect(list.props.refreshControl).toBeTruthy();

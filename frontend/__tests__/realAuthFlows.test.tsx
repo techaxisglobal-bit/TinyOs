@@ -24,6 +24,7 @@ import VerifyEmailScreen from '@/app/(auth)/verify-email';
 import WelcomeScreen from '@/app/(auth)/welcome';
 import SettingsModal from '@/app/settings';
 import { AuthProvider } from '@/hooks/useAuth';
+import { configureGoogleSignIn } from '@/lib/auth/authService';
 import { APPLE_AUTH_CODE_KEY, supabase } from '@/lib/supabase';
 import { useAppStore } from '@/stores/appStore';
 import { useAuthStore } from '@/stores/authStore';
@@ -363,5 +364,65 @@ describe('Google & Apple Sign-In, Profile Completion, and Settings Account Contr
     expect(router.replace).toHaveBeenCalledWith('/(auth)/reset-password');
     await providerView.unmount();
     expect(unsubscribe).toHaveBeenCalled();
+  });
+
+  it('configures GoogleSignin cleanly, gates iOS Apple button on isAvailableAsync, and displays diagnostics + raw auth errors when toggled on', async () => {
+    expect(configureGoogleSignIn(true)).toBe(true);
+    expect(GoogleSignin.configure).toHaveBeenCalledWith(
+      expect.objectContaining({
+        webClientId: expect.any(String),
+        iosClientId: expect.any(String),
+      })
+    );
+
+    const originalOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+    try {
+      (AppleAuthentication.isAvailableAsync as jest.Mock).mockResolvedValueOnce(true);
+      const signInAppleShown = await render(
+        <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
+          <SignInScreen />
+        </SafeAreaProvider>
+      );
+      await waitFor(() => {
+        expect(signInAppleShown.getByTestId('oauth-apple-btn')).toBeTruthy();
+      });
+
+      (GoogleSignin.signIn as jest.Mock).mockRejectedValueOnce({
+        name: 'GoogleSignInError',
+        code: '12500',
+        status: 400,
+        message: 'Unsupported provider: provider is not enabled',
+      });
+      await fireEvent.press(signInAppleShown.getByTestId('oauth-google-btn'));
+      await waitFor(() => {
+        expect(
+          signInAppleShown.getByText(/This sign-in provider is not enabled yet/i)
+        ).toBeTruthy();
+      });
+
+      await fireEvent.press(signInAppleShown.getByTestId('auth-diagnostics-toggle'));
+      await waitFor(() => {
+        expect(signInAppleShown.getByTestId('auth-diagnostics-panel')).toBeTruthy();
+        expect(signInAppleShown.getByTestId('auth-raw-error-box')).toBeTruthy();
+        expect(signInAppleShown.getByText(/Unsupported provider: provider is not enabled/)).toBeTruthy();
+        expect(signInAppleShown.getByText(/EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID/)).toBeTruthy();
+      });
+      await signInAppleShown.unmount();
+
+      (AppleAuthentication.isAvailableAsync as jest.Mock).mockResolvedValueOnce(false);
+      const signInAppleHidden = await render(
+        <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
+          <SignInScreen />
+        </SafeAreaProvider>
+      );
+      await waitFor(() => {
+        expect(AppleAuthentication.isAvailableAsync).toHaveBeenCalled();
+      });
+      expect(signInAppleHidden.queryByTestId('oauth-apple-btn')).toBeNull();
+      await signInAppleHidden.unmount();
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
+    }
   });
 });

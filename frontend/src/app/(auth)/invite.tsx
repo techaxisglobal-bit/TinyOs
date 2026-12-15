@@ -1,15 +1,16 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import * as AppleAuthentication from 'expo-apple-authentication';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Baby, Building2, KeyRound, Send, Users } from 'lucide-react-native';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { Platform, Share, StyleSheet, Text, View } from 'react-native';
+import { Share, StyleSheet, Text, View } from 'react-native';
 import type { z } from 'zod';
 
+import { AuthDebugPanel, RawAuthErrorDetailsBox } from '@/components/auth/AuthDebugPanel';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { PasswordStrengthMeter } from '@/components/auth/PasswordStrengthMeter';
+import { SocialAuthButtons } from '@/components/auth/SocialAuthButtons';
 import {
   EmptyState,
   FontFamilies,
@@ -31,7 +32,7 @@ type InviteJoinForm = z.infer<typeof inviteJoinSchema>;
 export default function InviteRedeemScreen() {
   const params = useLocalSearchParams<{ code?: string; hint?: string }>();
   const { t } = useTranslation();
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
 
   const lookupInvite = useAuthStore((s) => s.lookupInvite);
   const redeemInvite = useAuthStore((s) => s.redeemInvite);
@@ -475,7 +476,10 @@ export default function InviteRedeemScreen() {
             ) : null}
 
             {joinError ? (
-              <Text style={[styles.errText, { color: colors.statusDanger }]}>{joinError}</Text>
+              <View style={styles.errorWrap}>
+                <Text style={[styles.errText, { color: colors.statusDanger }]}>{joinError}</Text>
+                <RawAuthErrorDetailsBox />
+              </View>
             ) : null}
 
             <GlassButton
@@ -487,29 +491,15 @@ export default function InviteRedeemScreen() {
               onPress={handleSubmit(onCreateAccount)}
             />
 
-            {Platform.OS === 'ios' ? (
-              <AppleAuthentication.AppleAuthenticationButton
-                buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
-                buttonStyle={
-                  isDark
-                    ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
-                    : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
-                }
-                cornerRadius={999}
-                style={styles.appleBtn}
-                onPress={() => onOAuthJoin('apple')}
-              />
-            ) : null}
-
-            <GlassButton
-              label={t('auth.googleSignIn')}
-              variant="glass"
+            <SocialAuthButtons
               disabled={submitting}
-              onPress={() => onOAuthJoin('google')}
+              onPressProvider={onOAuthJoin}
             />
           </GlassCard>
         </View>
       ) : null}
+
+      <AuthDebugPanel />
     </AuthScaffold>
   );
 }
@@ -533,5 +523,5 @@ const styles = StyleSheet.create({
   centerName: { fontFamily: FontFamilies.extrabold, fontSize: 18 },
   rolePill: { fontFamily: FontFamilies.bold, fontSize: 13 },
   errText: { fontFamily: FontFamilies.medium, fontSize: 12 },
-  appleBtn: { height: 50, width: '100%' },
+  errorWrap: { gap: 8 },
 });

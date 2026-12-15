@@ -130,11 +130,13 @@ export function PebbleTabBar({ state, descriptors, emitter, navigateToTab }: Peb
           ]}
         >
           {Platform.OS === 'ios' && !reduceTransparency ? (
-            <BlurView
-              intensity={46}
-              tint={isDark ? 'dark' : 'light'}
-              style={StyleSheet.absoluteFill}
-            />
+            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+              <BlurView
+                intensity={46}
+                tint={isDark ? 'dark' : 'light'}
+                style={StyleSheet.absoluteFill}
+              />
+            </View>
           ) : null}
 
           {tabWidth > 0 ? (

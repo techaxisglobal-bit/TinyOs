@@ -463,7 +463,7 @@ export function ScreenListShell<ItemT>({
         getItemLayout={getItemLayout}
         style={[styles.flex, { backgroundColor: surfaceBg }]}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="interactive"
+        keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
         bounces={Platform.OS === 'ios'}
         alwaysBounceVertical={Platform.OS === 'ios'}
@@ -578,7 +578,7 @@ export function ScreenSectionShell<ItemT, SectionT>({
         extraData={extraData}
         style={[styles.flex, { backgroundColor: surfaceBg }]}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="interactive"
+        keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
         bounces={Platform.OS === 'ios'}
         alwaysBounceVertical={Platform.OS === 'ios'}

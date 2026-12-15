@@ -4,7 +4,6 @@ import { ArrowLeft, CheckCheck, Send } from 'lucide-react-native';
 import React, { type ComponentRef, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
-  Keyboard,
   Platform,
   Pressable,
   RefreshControl,
@@ -191,7 +190,7 @@ function ChatThreadContent({
         maxToRenderPerBatch={12}
         windowSize={7}
         removeClippedSubviews={Platform.OS === 'android'}
-        keyboardDismissMode="interactive"
+        keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         bounces={Platform.OS === 'ios'}
         alwaysBounceVertical={Platform.OS === 'ios'}
@@ -211,7 +210,6 @@ function ChatThreadContent({
             paddingRight: Math.max(16, insets.right + 8),
           },
         ]}
-        onScrollBeginDrag={Keyboard.dismiss}
         renderItem={renderMessageItem}
       />
 

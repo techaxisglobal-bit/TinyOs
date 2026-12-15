@@ -3,6 +3,7 @@ import {
   changePasswordSchema,
   completeProfileSchema,
   evaluatePasswordStrength,
+  extractAuthErrorDetails,
   kioskPinSchema,
   mapAuthError,
   normalizeInviteCode,
@@ -132,5 +133,46 @@ describe('Auth Validation, Invite Normalization & Friendly Error Mapping', () =>
     const mapped = mapAuthError(new Error(rawInternal));
     expect(mapped).not.toContain('PGRST116');
     expect(mapped).not.toContain('internal_secret_col');
+
+    // Never mislabels Supabase provider disabled or OAuth config failures as account-disabled or identity-conflict
+    const unsupported = mapAuthError({
+      code: 'validation_failed',
+      message: 'Unsupported provider: provider is not enabled',
+    });
+    expect(unsupported.toLowerCase()).toContain('provider is not enabled');
+    expect(unsupported.toLowerCase()).not.toContain('account has been disabled');
+    expect(unsupported.toLowerCase()).not.toContain('another sign-in method');
+
+    const disabledProvider = mapAuthError({
+      message: 'Apple OAuth provider is disabled in Supabase',
+    });
+    expect(disabledProvider.toLowerCase()).toContain('not enabled');
+    expect(disabledProvider.toLowerCase()).not.toContain('account has been disabled');
+
+    expect(
+      mapAuthError({ message: 'Your app is missing support for the following URL schemes: com.googleusercontent.apps.123' })
+        .toLowerCase()
+    ).toContain('url scheme');
+
+    expect(mapAuthError({ message: 'Unacceptable audience in id_token' }).toLowerCase()).toContain(
+      'client id mismatch'
+    );
+
+    expect(
+      mapAuthError({ message: 'Apple sign-in did not return an identity token.' }).toLowerCase()
+    ).toContain('did not return an identity token');
+
+    const extracted = extractAuthErrorDetails({
+      name: 'AuthApiError',
+      code: 'validation_failed',
+      status: 400,
+      message: 'Unsupported provider: provider is not enabled',
+    });
+    expect(extracted).toEqual({
+      name: 'AuthApiError',
+      code: 'validation_failed',
+      status: '400',
+      message: 'Unsupported provider: provider is not enabled',
+    });
   });
 });

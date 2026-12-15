@@ -268,23 +268,68 @@ export function normalizeInviteCode(raw: string): string {
   return candidate.replace(/[^a-z0-9]/gi, '').toUpperCase();
 }
 
-/** Converts Supabase / Google / Apple / network auth errors into friendly English messages without leaking raw error codes. */
+export interface RawAuthErrorDetails {
+  name: string;
+  code: string;
+  status: string;
+  message: string;
+}
+
+/** Extracts safe structured metadata (name, code, status, message) from unknown auth/SDK errors. */
+export function extractAuthErrorDetails(err: unknown): RawAuthErrorDetails {
+  if (typeof err === 'string') {
+    return { name: 'Error', code: '', status: '', message: err };
+  }
+  if (!err || typeof err !== 'object') {
+    return {
+      name: 'UnknownError',
+      code: '',
+      status: '',
+      message: err == null ? '' : String(err),
+    };
+  }
+
+  const record = err as Record<string, unknown>;
+  const name =
+    typeof record.name === 'string' && record.name.trim()
+      ? record.name.trim()
+      : err instanceof Error
+        ? err.constructor.name || 'Error'
+        : 'AuthError';
+  const rawCode = record.code ?? record.error_code ?? record.errorCode;
+  const code = rawCode != null ? String(rawCode).trim() : '';
+  const rawStatus = record.status ?? record.statusCode;
+  const status = rawStatus != null ? String(rawStatus).trim() : '';
+  const rawMessage = record.message ?? record.error_description ?? record.error;
+  const message =
+    typeof rawMessage === 'string'
+      ? rawMessage.trim()
+      : rawMessage != null
+        ? String(rawMessage)
+        : '';
+
+  return { name, code, status, message };
+}
+
+/** Converts Supabase / Google / Apple / network auth errors into friendly English messages without mislabeling provider or config failures. */
 export function mapAuthError(err: unknown, isOnline = true): string {
   if (!isOnline) {
     return "You're offline. Check your connection and try again.";
   }
-  const msg =
-    typeof err === 'string'
-      ? err
-      : err && typeof err === 'object' && 'message' in err
-        ? String((err as { message?: unknown }).message ?? '')
-        : '';
-  const code =
-    err && typeof err === 'object' && 'code' in err
-      ? String((err as { code?: unknown }).code ?? '').toLowerCase()
-      : '';
-  const lower = `${msg} ${code}`.toLowerCase();
+  const details = extractAuthErrorDetails(err);
+  const msg = details.message;
+  const code = details.code.toLowerCase();
+  const lower = `${msg} ${code} ${details.name}`.toLowerCase();
 
+  // Check Supabase provider disabled / unsupported provider BEFORE account-ban checks so "provider is disabled" is never mislabeled as an account ban.
+  if (
+    lower.includes('unsupported provider') ||
+    lower.includes('provider is not enabled') ||
+    lower.includes('provider is disabled') ||
+    lower.includes('oauth_provider_not_supported')
+  ) {
+    return 'This sign-in provider is not enabled yet in Supabase Authentication settings.';
+  }
   if (
     lower.includes('invalid login credentials') ||
     lower.includes('invalid_credentials') ||
@@ -328,27 +373,30 @@ export function mapAuthError(err: unknown, isOnline = true): string {
     return 'Too many attempts right now. Please wait a minute and try again.';
   }
   if (
-    lower.includes('banned') ||
-    lower.includes('user_banned') ||
-    lower.includes('disabled') ||
-    lower.includes('suspended')
+    /\buser_banned\b|\buser is banned\b|\buser banned\b|\bbanned\b|\bsuspended\b|\baccount(?: is| has been)? disabled\b/i.test(
+      lower
+    )
   ) {
     return 'This account has been disabled. Contact your center administrator or support.';
   }
   if (
+    lower.includes('identity_already_exists') ||
     lower.includes('different credential') ||
-    lower.includes('identity') ||
-    lower.includes('provider') ||
-    lower.includes('manual_linking')
+    lower.includes('manual_linking') ||
+    lower.includes('already linked to another')
   ) {
     return 'This email is already linked to another sign-in method. Use your original sign-in method or log in with email.';
   }
   if (
     lower.includes('otp_expired') ||
     lower.includes('token has expired') ||
-    lower.includes('expired')
+    lower.includes('verification code has expired') ||
+    (lower.includes('otp') && lower.includes('expired'))
   ) {
     return 'This verification code has expired. Request a fresh code to continue.';
+  }
+  if (lower.includes('session expired') || lower.includes('refresh_token_not_found')) {
+    return 'Your session has expired. Please sign in again.';
   }
   if (
     lower.includes('invalid_otp') ||
@@ -358,6 +406,40 @@ export function mapAuthError(err: unknown, isOnline = true): string {
     lower.includes('wrong code')
   ) {
     return 'That 6-digit code is incorrect. Please check your email and try again.';
+  }
+  if (
+    lower.includes('url schemes') ||
+    lower.includes('url scheme') ||
+    lower.includes('cfbundleurlschemes')
+  ) {
+    return 'Google Sign-In iOS URL scheme is missing or mismatched in this build.';
+  }
+  if (
+    lower.includes('unacceptable audience') ||
+    lower.includes('invalid_client') ||
+    lower.includes('client_id')
+  ) {
+    return 'OAuth client ID mismatch between this app build and Supabase Auth settings.';
+  }
+  if (lower.includes('nonce')) {
+    return 'Sign-in nonce verification failed. Please try again.';
+  }
+  if (lower.includes('developer_error')) {
+    return 'Google Sign-In developer configuration error (check Web/iOS client IDs and signing settings).';
+  }
+  if (
+    lower.includes('authorizationerror') ||
+    lower.includes('err_request_unknown') ||
+    lower.includes('err_request_failed') ||
+    lower.includes('err_request_not_handled') ||
+    lower.includes('err_invalid_response') ||
+    lower.includes('err_not_available') ||
+    /\b1000\b/.test(lower)
+  ) {
+    return 'Sign in with Apple failed at the iOS system level. Verify Sign in with Apple capability and provisioning profile.';
+  }
+  if (lower.includes('did not return an identity token')) {
+    return msg;
   }
   if (
     lower.includes('network') ||

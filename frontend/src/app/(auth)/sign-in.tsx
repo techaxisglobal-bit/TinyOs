@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { z } from 'zod';
 
+import { AuthDebugPanel, RawAuthErrorDetailsBox } from '@/components/auth/AuthDebugPanel';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { SocialAuthButtons } from '@/components/auth/SocialAuthButtons';
 import {
@@ -169,9 +170,12 @@ export default function SignInScreen() {
         </View>
 
         {formError ? (
-          <Text accessibilityLiveRegion="polite" style={[styles.errText, { color: colors.statusDanger }]}>
-            {formError}
-          </Text>
+          <View style={styles.errorWrap}>
+            <Text accessibilityLiveRegion="polite" style={[styles.errText, { color: colors.statusDanger }]}>
+              {formError}
+            </Text>
+            <RawAuthErrorDetailsBox />
+          </View>
         ) : null}
 
         <GlassButton
@@ -201,6 +205,8 @@ export default function SignInScreen() {
         variant="ghost"
         onPress={() => router.push('/(auth)/invite')}
       />
+
+      <AuthDebugPanel />
     </AuthScaffold>
   );
 }
@@ -228,6 +234,9 @@ const styles = StyleSheet.create({
     fontFamily: FontFamilies.medium,
     fontSize: 13,
     lineHeight: 19,
+  },
+  errorWrap: {
+    gap: 8,
   },
   dividerRow: {
     flexDirection: 'row',

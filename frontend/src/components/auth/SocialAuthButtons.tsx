@@ -1,9 +1,9 @@
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { router } from 'expo-router';
-import { Globe } from 'lucide-react-native';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
+import { GoogleLogoIcon } from '@/components/auth/GoogleLogoIcon';
 import { GlassButton, useTheme } from '@/design-system';
 import { useAuth } from '@/hooks/useAuth';
 import { navigatePostAuth } from '@/lib/auth/navigation';
@@ -15,22 +15,50 @@ export interface SocialAuthButtonsProps {
   disabled?: boolean;
   onError?: (error: string | null) => void;
   onSuccessNext?: (next: AuthStatus) => void;
+  onPressProvider?: (provider: 'apple' | 'google') => Promise<void> | void;
 }
 
 export function SocialAuthButtons({
   disabled = false,
   onError,
   onSuccessNext,
+  onPressProvider,
 }: SocialAuthButtonsProps) {
-  const { colors, isDark } = useTheme();
+  const { isDark } = useTheme();
   const isOnline = useAppStore((s) => s.isOnline);
   const { signInWithGoogle, signInWithApple, loading: authLoading } = useAuth();
   const [pendingProvider, setPendingProvider] = useState<'apple' | 'google' | null>(null);
+  const [appleAvailable, setAppleAvailable] = useState(false);
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios') {
+      return;
+    }
+    let mounted = true;
+    AppleAuthentication.isAvailableAsync()
+      .then((available) => {
+        if (mounted) {
+          setAppleAvailable(Boolean(available));
+        }
+      })
+      .catch(() => {
+        if (mounted) {
+          setAppleAvailable(false);
+        }
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const isBusy = disabled || pendingProvider !== null || authLoading;
 
   const handleOAuth = async (provider: 'apple' | 'google') => {
     if (isBusy) return;
+    if (onPressProvider) {
+      await onPressProvider(provider);
+      return;
+    }
     if (!isOnline) {
       haptics.error();
       onError?.("You're offline. Check your connection and try again.");
@@ -80,7 +108,7 @@ export function SocialAuthButtons({
 
   return (
     <View style={styles.container}>
-      {Platform.OS === 'ios' ? (
+      {Platform.OS === 'ios' && appleAvailable ? (
         <AppleAuthentication.AppleAuthenticationButton
           buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
           buttonStyle={
@@ -98,7 +126,7 @@ export function SocialAuthButtons({
         testID="oauth-google-btn"
         label="Continue with Google"
         variant="glass"
-        icon={<Globe size={18} color={colors.textPrimary} />}
+        icon={<GoogleLogoIcon size={18} />}
         loading={pendingProvider === 'google'}
         disabled={isBusy || !isOnline}
         style={styles.googleBtn}

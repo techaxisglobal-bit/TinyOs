@@ -1,17 +1,15 @@
 import { StatusBar } from 'expo-status-bar';
-import React, { createContext, useContext, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import {
-  Keyboard,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
+  View,
   type RefreshControlProps,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -20,8 +18,6 @@ import {
   useTheme,
   type KeyboardAwareContextValue,
 } from '@/design-system';
-
-export const KeyboardControllerMountedContext = createContext(false);
 
 export interface KeyboardAwareScreenProps {
   children: React.ReactNode;
@@ -44,9 +40,9 @@ export interface KeyboardAwareScreenProps {
 
 /**
  * Reusable keyboard-aware screen container for every TinyOs screen.
- * Uses native KeyboardAwareScrollView (react-native-keyboard-controller) when
- * KeyboardProvider is mounted, falling back cleanly to KeyboardAvoidingView
- * ("padding" on iOS, "height" on Android) + ScrollView without double insets.
+ * Uses KeyboardAvoidingView ("padding" on iOS, "height" on Android) + ScrollView
+ * with keyboardShouldPersistTaps="handled", keyboardDismissMode="on-drag", and
+ * no full-screen Pressable wrapper that can intercept TextInput focus/touches.
  */
 export function KeyboardAwareScreen({
   children,
@@ -68,7 +64,6 @@ export function KeyboardAwareScreen({
 }: KeyboardAwareScreenProps) {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
-  const hasKeyboardController = useContext(KeyboardControllerMountedContext);
   const {
     scrollRef,
     handleScroll,
@@ -112,56 +107,6 @@ export function KeyboardAwareScreen({
     contentContainerStyle,
   ];
 
-  const innerContent = (
-    <Pressable
-      accessible={false}
-      onPress={Keyboard.dismiss}
-      style={[styles.innerColumn, { maxWidth }, innerStyle]}
-    >
-      {children}
-    </Pressable>
-  );
-
-  if (scrollable && hasKeyboardController && Platform.OS !== 'web') {
-    return (
-      <KeyboardAwareContext.Provider value={contextValue}>
-        <StatusBar style="auto" />
-        <KeyboardAwareScrollView
-          testID={scrollTestID}
-          style={[
-            styles.flex,
-            {
-              backgroundColor: surfaceBg,
-            },
-            style,
-          ]}
-          bottomOffset={28}
-          extraKeyboardSpace={16}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="interactive"
-          bounces={Platform.OS === 'ios'}
-          alwaysBounceVertical={Boolean(refreshControl) && Platform.OS === 'ios'}
-          overScrollMode="auto"
-          scrollEventThrottle={16}
-          onScroll={handleScroll}
-          refreshControl={refreshControl}
-          showsVerticalScrollIndicator={showsVerticalScrollIndicator}
-          contentContainerStyle={[
-            styles.scrollContent,
-            horizontalInsets,
-            {
-              paddingTop: topPadding + (applyTopSafeArea ? Math.max(0, insets.top) : 0),
-              paddingBottom,
-            },
-            contentContainerStyle,
-          ]}
-        >
-          {innerContent}
-        </KeyboardAwareScrollView>
-      </KeyboardAwareContext.Provider>
-    );
-  }
-
   return (
     <KeyboardAwareContext.Provider value={contextValue}>
       <KeyboardAvoidingView
@@ -183,7 +128,7 @@ export function KeyboardAwareScreen({
             testID={scrollTestID}
             style={[styles.flex, { backgroundColor: surfaceBg }]}
             keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="interactive"
+            keyboardDismissMode="on-drag"
             automaticallyAdjustKeyboardInsets={false}
             bounces={Platform.OS === 'ios'}
             alwaysBounceVertical={Boolean(refreshControl) && Platform.OS === 'ios'}
@@ -194,7 +139,9 @@ export function KeyboardAwareScreen({
             showsVerticalScrollIndicator={showsVerticalScrollIndicator}
             contentContainerStyle={scrollContentStyle}
           >
-            {innerContent}
+            <View style={[styles.innerColumn, { maxWidth }, innerStyle]}>
+              {children}
+            </View>
           </ScrollView>
         ) : (
           children

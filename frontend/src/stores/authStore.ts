@@ -2,7 +2,12 @@ import type { Session } from '@supabase/supabase-js';
 import { create } from 'zustand';
 
 import { authService, extractLinkedProviders } from '@/lib/auth/authService';
-import { mapAuthError, normalizeInviteCode } from '@/lib/auth/validation';
+import {
+  extractAuthErrorDetails,
+  mapAuthError,
+  normalizeInviteCode,
+  type RawAuthErrorDetails,
+} from '@/lib/auth/validation';
 import { queryClient } from '@/lib/queryClient';
 import { appStorage, clearSessionStorage } from '@/lib/storage';
 import { clearSecureSessionTokens } from '@/lib/supabase';
@@ -169,12 +174,19 @@ function buildPendingProfileUser(params: {
   };
 }
 
+export type RawAuthErrorRecord = RawAuthErrorDetails & {
+  source: string;
+  timestamp: string;
+};
+
 interface AuthState {
   session: Session | null;
   initialized: boolean;
   loading: boolean;
   status: AuthStatus;
   signOutReason: SignOutReason;
+  debugAuthEnabled: boolean;
+  lastRawAuthError: RawAuthErrorRecord | null;
   pendingDeepLink: string | null;
   pendingVerificationEmail: string | null;
   pendingRecoveryEmail: string | null;
@@ -314,8 +326,20 @@ interface AuthState {
 
   signOut: (reason?: 'user' | 'expired') => Promise<void>;
   clearSignedOutState: () => void;
+  setDebugAuthEnabled: (enabled: boolean) => void;
+  clearLastRawAuthError: () => void;
   resetRateLimitForTest: () => void;
 }
+
+function buildRawAuthError(source: string, err: unknown): RawAuthErrorRecord {
+  return {
+    source,
+    timestamp: new Date().toISOString(),
+    ...extractAuthErrorDetails(err),
+  };
+}
+
+const initialDebugAuth = process.env.EXPO_PUBLIC_DEBUG_AUTH === 'true';
 
 const savedAutoLock = Number(appStorage.getString(STORAGE_AUTO_LOCK_KEY) ?? '5');
 const initialAutoLock = Number.isFinite(savedAutoLock) && savedAutoLock >= 0 ? savedAutoLock : 5;
@@ -326,6 +350,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   loading: false,
   status: 'unauthenticated',
   signOutReason: null,
+  debugAuthEnabled: initialDebugAuth,
+  lastRawAuthError: null,
   pendingDeepLink: null,
   pendingVerificationEmail: null,
   pendingRecoveryEmail: null,
@@ -483,7 +509,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       };
     }
 
-    set({ loading: true });
+    set({ loading: true, lastRawAuthError: null });
     try {
       const res = await authService.signInWithPassword(email, password);
       set({ session: res.session ?? null, failedAttempts: 0, lockoutUntil: null });
@@ -590,6 +616,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({
         failedAttempts: shouldLock ? 0 : nextAttempts,
         lockoutUntil: shouldLock ? Date.now() + LOGIN_LOCKOUT_MS : null,
+        lastRawAuthError: buildRawAuthError('signInWithPassword', err),
       });
       return {
         ok: false,
@@ -728,6 +755,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         role: primary.role,
       };
     } catch (err) {
+      set({ lastRawAuthError: buildRawAuthError('signUpWithEmail', err) });
       return { ok: false, error: mapAuthError(err) };
     } finally {
       set({ loading: false });
@@ -739,7 +767,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (offline) {
       return { ok: false, error: offline };
     }
-    set({ loading: true });
+    set({ loading: true, lastRawAuthError: null });
     try {
       const oauthRes =
         provider === 'apple'
@@ -812,6 +840,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       });
       return { ok: true, next: 'authenticated' };
     } catch (err) {
+      set({ lastRawAuthError: buildRawAuthError(`signInWithOAuth:${provider}`, err) });
       return { ok: false, error: mapAuthError(err) };
     } finally {
       set({ loading: false });
@@ -823,7 +852,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (offline) {
       return { ok: false, error: offline };
     }
-    set({ loading: true });
+    set({ loading: true, lastRawAuthError: null });
     try {
       const { user } = await authService.getSessionSnapshot();
       const pending = get().pendingUser;
@@ -894,6 +923,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       });
       return { ok: true, role: primary.role };
     } catch (err) {
+      set({ lastRawAuthError: buildRawAuthError('completeProfile', err) });
       return { ok: false, error: mapAuthError(err) };
     } finally {
       set({ loading: false });
@@ -924,12 +954,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       });
       return { ok: true };
     } catch (err) {
+      set({ lastRawAuthError: buildRawAuthError('verifyMfaCode', err) });
       return { ok: false, error: mapAuthError(err) };
     }
   },
 
   signUpAdminAccount: async (input) => {
-    set({ loading: true });
+    set({ loading: true, lastRawAuthError: null });
     try {
       const cleanEmail = input.email.trim().toLowerCase();
       const signUpRes = await authService.signUpWithEmail(
@@ -986,6 +1017,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       });
       return { ok: true, needsVerification: true };
     } catch (err) {
+      set({ lastRawAuthError: buildRawAuthError('signUpAdminAccount', err) });
       return { ok: false, error: mapAuthError(err) };
     } finally {
       set({ loading: false });
@@ -1065,6 +1097,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       return { ok: true, inviteCode: createdCode };
     } catch (err) {
+      set({ lastRawAuthError: buildRawAuthError('completeAdminWizard', err) });
       return { ok: false, error: mapAuthError(err) };
     }
   },
@@ -1082,6 +1115,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       await authService.resendVerificationEmail(email);
       return { ok: true };
     } catch (err) {
+      set({ lastRawAuthError: buildRawAuthError('resendOtp', err) });
       return { ok: false, error: mapAuthError(err) };
     }
   },
@@ -1193,6 +1227,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       });
       return { ok: true, next: 'authenticated', role: primary.role };
     } catch (err) {
+      set({ lastRawAuthError: buildRawAuthError('verifyEmailOtp', err) });
       return { ok: false, error: mapAuthError(err) };
     } finally {
       set({ loading: false });
@@ -1301,6 +1336,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ pendingRecoveryEmail: cleanEmail });
       return { ok: true };
     } catch (err) {
+      set({ lastRawAuthError: buildRawAuthError('requestPasswordReset', err) });
       return { ok: false, error: mapAuthError(err) };
     } finally {
       set({ loading: false });
@@ -1315,12 +1351,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (cleanCode.length !== 6) {
       return { ok: false, error: 'Enter the 6-digit recovery code from your email.' };
     }
-    set({ loading: true });
+    set({ loading: true, lastRawAuthError: null });
     try {
       const { session } = await authService.verifyRecoveryOtp(cleanEmail, cleanCode);
       set({ session: session ?? null, pendingRecoveryEmail: cleanEmail });
       return { ok: true };
     } catch (err) {
+      set({ lastRawAuthError: buildRawAuthError('verifyRecoveryOtp', err) });
       return { ok: false, error: mapAuthError(err) };
     } finally {
       set({ loading: false });
@@ -1330,13 +1367,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   updatePassword: async (newPassword) => {
     const offline = offlineAuthError();
     if (offline) return { ok: false, error: offline };
-    set({ loading: true });
+    set({ loading: true, lastRawAuthError: null });
     try {
       await authService.updatePassword(newPassword);
       await authService.signOut().catch(() => {});
       set({ session: null, pendingRecoveryEmail: null });
       return { ok: true };
     } catch (err) {
+      set({ lastRawAuthError: buildRawAuthError('updatePassword', err) });
       return { ok: false, error: mapAuthError(err) };
     } finally {
       set({ loading: false });
@@ -1344,11 +1382,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   changePassword: async (currentPassword, newPassword) => {
-    set({ loading: true });
+    set({ loading: true, lastRawAuthError: null });
     try {
       await authService.changePassword(currentPassword, newPassword);
       return { ok: true };
     } catch (err) {
+      set({ lastRawAuthError: buildRawAuthError('changePassword', err) });
       return { ok: false, error: mapAuthError(err) };
     } finally {
       set({ loading: false });
@@ -1356,7 +1395,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   deleteAccount: async (currentPassword) => {
-    set({ loading: true });
+    set({ loading: true, lastRawAuthError: null });
     try {
       const orgId = useAppStore.getState().currentUser?.organizationId;
       await authService.deleteAccount({
@@ -1387,6 +1426,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       });
       return { ok: true };
     } catch (err) {
+      set({ lastRawAuthError: buildRawAuthError('deleteAccount', err) });
       return { ok: false, error: mapAuthError(err) };
     } finally {
       set({ loading: false });
@@ -1479,6 +1519,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       return { ok: true, needsVerification: false, role };
     } catch (err) {
+      set({ lastRawAuthError: buildRawAuthError('redeemInvite', err) });
       return { ok: false, error: mapAuthError(err) };
     } finally {
       set({ loading: false });
@@ -1587,6 +1628,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       status: 'unauthenticated',
       signOutReason: null,
     }),
+
+  setDebugAuthEnabled: (enabled) => set({ debugAuthEnabled: enabled }),
+
+  clearLastRawAuthError: () => set({ lastRawAuthError: null }),
 
   resetRateLimitForTest: () => set({ failedAttempts: 0, lockoutUntil: null }),
 }));

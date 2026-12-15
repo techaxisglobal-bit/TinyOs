@@ -111,7 +111,7 @@
       [
         "@react-native-google-signin/google-signin",
         {
-          "iosUrlScheme": "com.googleusercontent.apps.placeholder-tinyos-ios"
+          "iosUrlScheme": "com.googleusercontent.apps.675931062159-n58i3f5h247armo5dlafrudo053c4emd"
         }
       ]
     ],

@@ -166,11 +166,16 @@ function GlassCardComponent({
     >
       {/* Native blur backdrop on elevated/hero glass cards; fast translucent fill on list rows */}
       {shouldRenderBlur && Platform.OS === 'ios' ? (
-        <BlurView
-          intensity={elevated ? 48 : 34}
-          tint={isDark ? 'dark' : 'light'}
+        <View
+          pointerEvents="none"
           style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: 'hidden' }]}
-        />
+        >
+          <BlurView
+            intensity={elevated ? 48 : 34}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+        </View>
       ) : needsAndroidCanvasLayout && size.width > 0 && size.height > 0 ? (
         <View
           pointerEvents="none"

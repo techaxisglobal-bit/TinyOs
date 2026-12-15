@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import type { z } from 'zod';
 
+import { AuthDebugPanel, RawAuthErrorDetailsBox } from '@/components/auth/AuthDebugPanel';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { LegalLinksRow } from '@/components/auth/LegalLinksRow';
 import { PasswordStrengthMeter } from '@/components/auth/PasswordStrengthMeter';
@@ -349,6 +350,8 @@ export default function SignUpScreen() {
 
         <SocialAuthButtons disabled={isBusy} onError={setFormError} />
 
+        <RawAuthErrorDetailsBox />
+
         <Pressable
           accessibilityRole="link"
           testID="signup-login-link"
@@ -360,6 +363,8 @@ export default function SignUpScreen() {
           </Text>
         </Pressable>
       </GlassCard>
+
+      <AuthDebugPanel />
     </AuthScaffold>
   );
 }

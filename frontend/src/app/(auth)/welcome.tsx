@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
+import { AuthDebugPanel, RawAuthErrorDetailsBox } from '@/components/auth/AuthDebugPanel';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { LegalLinksRow } from '@/components/auth/LegalLinksRow';
 import { SocialAuthButtons } from '@/components/auth/SocialAuthButtons';
@@ -96,7 +97,10 @@ export default function WelcomeScreen() {
         <SocialAuthButtons onError={setOauthError} />
 
         {oauthError ? (
-          <Text style={[styles.errorText, { color: colors.statusDanger }]}>{oauthError}</Text>
+          <View style={styles.errorWrap}>
+            <Text style={[styles.errorText, { color: colors.statusDanger }]}>{oauthError}</Text>
+            <RawAuthErrorDetailsBox />
+          </View>
         ) : null}
       </GlassCard>
 
@@ -163,6 +167,8 @@ export default function WelcomeScreen() {
       />
 
       <LegalLinksRow centered />
+
+      <AuthDebugPanel />
     </AuthScaffold>
   );
 }
@@ -213,6 +219,9 @@ const styles = StyleSheet.create({
     fontFamily: FontFamilies.medium,
     fontSize: 13,
     textAlign: 'center',
+  },
+  errorWrap: {
+    gap: 8,
   },
   sectionHeader: {
     paddingHorizontal: 4,

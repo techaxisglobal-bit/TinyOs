@@ -3,11 +3,6 @@ process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ??= 'test-google-ios-client-id.apps
 
 import 'react-native-gesture-handler/jestSetup';
 
-jest.mock('react-native-keyboard-controller', () =>
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  require('react-native-keyboard-controller/jest')
-);
-
 import '@/lib/i18n';
 import { queryClient } from '@/lib/queryClient';
 
@@ -152,18 +147,28 @@ jest.mock('@react-native-google-signin/google-signin', () => ({
   isErrorWithCode: (e: unknown) => Boolean(e && typeof e === 'object' && 'code' in e),
 }));
 
-jest.mock('expo-apple-authentication', () => ({
-  AppleAuthenticationScope: { FULL_NAME: 0, EMAIL: 1 },
-  AppleAuthenticationButtonType: { CONTINUE: 0 },
-  AppleAuthenticationButtonStyle: { BLACK: 0, WHITE: 1 },
-  AppleAuthenticationButton: () => null,
-  signInAsync: jest.fn().mockResolvedValue({
-    identityToken: 'mock-apple-token',
-    authorizationCode: 'mock-apple-auth-code',
-    fullName: { givenName: 'Apple', familyName: 'Parent' },
-    email: 'apple@privaterelay.appleid.com',
-  }),
-}));
+jest.mock('expo-apple-authentication', () => {
+  const React = require('react');
+  const { Pressable, Text } = require('react-native');
+  return {
+    AppleAuthenticationScope: { FULL_NAME: 0, EMAIL: 1 },
+    AppleAuthenticationButtonType: { CONTINUE: 0 },
+    AppleAuthenticationButtonStyle: { BLACK: 0, WHITE: 1 },
+    isAvailableAsync: jest.fn().mockResolvedValue(true),
+    AppleAuthenticationButton: ({ onPress, style, testID }: any) =>
+      React.createElement(
+        Pressable,
+        { testID: testID ?? 'oauth-apple-btn', onPress, style },
+        React.createElement(Text, null, 'Continue with Apple')
+      ),
+    signInAsync: jest.fn().mockResolvedValue({
+      identityToken: 'mock-apple-token',
+      authorizationCode: 'mock-apple-auth-code',
+      fullName: { givenName: 'Apple', familyName: 'Parent' },
+      email: 'apple@privaterelay.appleid.com',
+    }),
+  };
+});
 
 jest.mock('expo-web-browser', () => ({
   openAuthSessionAsync: jest.fn().mockResolvedValue({ type: 'dismiss' }),

@@ -1,7 +1,7 @@
 {
   "name": "tinyos",
   "version": "1.0.0",
-  "main": "expo-router/entry",
+  "main": "index.ts",
   "dependencies": {
     "@expo-google-fonts/bricolage-grotesque": "^0.4.1",
     "@expo-google-fonts/nunito": "^0.4.2",
@@ -49,7 +49,6 @@
     "react-i18next": "^18.0.3",
     "react-native": "0.88.2",
     "react-native-gesture-handler": "~3.3.0",
-    "react-native-keyboard-controller": "1.22.7",
     "react-native-mmkv": "^4.3.2",
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "~5.11.1",

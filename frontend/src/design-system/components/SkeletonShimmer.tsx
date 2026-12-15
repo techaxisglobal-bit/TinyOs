@@ -69,7 +69,7 @@ function SkeletonShimmerComponent({
         },
       ]}
     >
-      <View style={StyleSheet.absoluteFill}>
+      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <Animated.View style={[styles.glide, shimmerStyle]}>
           <LinearGradient
             colors={shimmerColors}

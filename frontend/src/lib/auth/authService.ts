@@ -39,7 +39,7 @@ function getExtraAuthConfig(): {
 
 let googleConfiguredForKey = '';
 
-function ensureGoogleConfigured(): { webClientId: string; iosClientId?: string } {
+function ensureGoogleConfigured(force = false): { webClientId: string; iosClientId?: string } {
   const extraAuth = getExtraAuthConfig();
   const webClientId = (
     process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ??
@@ -57,7 +57,7 @@ function ensureGoogleConfigured(): { webClientId: string; iosClientId?: string }
   }
 
   const configKey = `${webClientId}|${iosClientId}`;
-  if (googleConfiguredForKey !== configKey) {
+  if (force || googleConfiguredForKey !== configKey) {
     GoogleSignin.configure({
       webClientId,
       iosClientId: iosClientId || undefined,
@@ -68,6 +68,22 @@ function ensureGoogleConfigured(): { webClientId: string; iosClientId?: string }
   }
 
   return { webClientId, iosClientId: iosClientId || undefined };
+}
+
+/**
+ * Configures Google Sign-In once at app startup when client IDs are available.
+ * Returns `true` when configured cleanly; `false` if client IDs are not set in env.
+ */
+export function configureGoogleSignIn(force = false): boolean {
+  try {
+    ensureGoogleConfigured(force);
+    return true;
+  } catch (err) {
+    if (__DEV__ && !process.env.JEST_WORKER_ID) {
+      console.warn('[TinyOs Auth] Google Sign-In startup configuration skipped:', err);
+    }
+    return false;
+  }
 }
 
 export function extractLinkedProviders(user: User | null | undefined): AuthProviderId[] {
@@ -200,6 +216,12 @@ export const authService = {
     requireSupabase();
     if (Platform.OS !== 'ios') {
       throw new Error('Sign in with Apple is available on iOS devices.');
+    }
+    if (typeof AppleAuthentication.isAvailableAsync === 'function') {
+      const available = await AppleAuthentication.isAvailableAsync();
+      if (!available) {
+        throw new Error('Sign in with Apple is not available on this iOS device or build.');
+      }
     }
 
     const rawNonce = Crypto.randomUUID();

@@ -21,14 +21,13 @@ import * as SystemUI from 'expo-system-ui';
 import { Fingerprint } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Appearance, AppState, Platform, StyleSheet, Text, TurboModuleRegistry, View } from 'react-native';
+import { Appearance, AppState, Platform, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { KeyboardProvider } from 'react-native-keyboard-controller';
 import Animated, { FadeOut, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { SafeAreaProvider, initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { KeyboardControllerMountedContext } from '@/components/KeyboardAwareScreen';
 import { AuthProvider } from '@/hooks/useAuth';
+import { configureGoogleSignIn } from '@/lib/auth/authService';
 
 import {
   AuroraBackground,
@@ -353,26 +352,6 @@ function AuthRouteAndLinkGuard() {
   return null;
 }
 
-const hasNativeKeyboardController =
-  Platform.OS !== 'web' && Boolean(TurboModuleRegistry.get('KeyboardController'));
-
-function AppKeyboardProvider({ children }: { children: React.ReactElement }) {
-  if (!hasNativeKeyboardController) {
-    return (
-      <KeyboardControllerMountedContext.Provider value={false}>
-        {children}
-      </KeyboardControllerMountedContext.Provider>
-    );
-  }
-  return (
-    <KeyboardProvider statusBarTranslucent navigationBarTranslucent>
-      <KeyboardControllerMountedContext.Provider value={true}>
-        {children}
-      </KeyboardControllerMountedContext.Provider>
-    </KeyboardProvider>
-  );
-}
-
 function RootLayoutShell() {
   const { colors, isDark, navigationTheme, themePreference } = useTheme();
   const setOnline = useAppStore((s) => s.setOnline);
@@ -522,11 +501,15 @@ function RootLayoutShell() {
 }
 
 export default function RootLayout() {
+  useEffect(() => {
+    if (Platform.OS !== 'web') {
+      configureGoogleSignIn();
+    }
+  }, []);
+
   return (
     <AuthProvider>
-      <AppKeyboardProvider>
-        <RootLayoutShell />
-      </AppKeyboardProvider>
+      <RootLayoutShell />
     </AuthProvider>
   );
 }

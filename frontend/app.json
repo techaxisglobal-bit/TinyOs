@@ -98,6 +98,7 @@
           "enableGooglePay": true
         }
       ],
+      "./plugins/withAndroidCmakeMemory",
       [
         "expo-build-properties",
         {

@@ -22,9 +22,12 @@
     "production": {
       "autoIncrement": true,
       "environment": "production",
+      "env": {
+        "GRADLE_OPTS": "-Dorg.gradle.jvmargs=-Xmx2560m -Dorg.gradle.parallel=false -Dorg.gradle.daemon=false"
+      },
       "android": {
         "buildType": "app-bundle",
-        "gradleCommand": ":app:bundleRelease --max-workers=2 --no-parallel"
+        "gradleCommand": ":app:bundleRelease --max-workers=1 --no-parallel"
       }
     }
   },

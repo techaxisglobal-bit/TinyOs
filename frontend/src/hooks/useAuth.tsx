@@ -79,19 +79,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         router.replace('/(auth)/reset-password');
         return;
       }
+
       if (event === 'SIGNED_OUT') {
         const authState = useAuthStore.getState();
+        if (authState.isSigningOut) {
+          return;
+        }
         if (
           useAppStore.getState().currentUser ||
           authState.status === 'complete_profile' ||
-          authState.status === 'verify_email'
+          authState.status === 'verify_email' ||
+          authState.status === 'profile_error' ||
+          authState.status === 'mfa_required' ||
+          authState.status === 'role_picker'
         ) {
           authState.signOut('expired').catch(() => {});
         }
         return;
       }
+
       if (event === 'TOKEN_REFRESHED' && !nextSession && useAppStore.getState().currentUser) {
-        useAuthStore.getState().signOut('expired').catch(() => {});
+        const authState = useAuthStore.getState();
+        if (!authState.isSigningOut) {
+          authState.signOut('expired').catch(() => {});
+        }
       }
     });
     return () => data.subscription.unsubscribe();

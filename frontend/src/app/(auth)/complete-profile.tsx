@@ -18,7 +18,6 @@ import {
   type GlassInputHandle,
   useTheme,
 } from '@/design-system';
-import { navigatePostAuth } from '@/lib/auth/navigation';
 import { completeProfileSchema } from '@/lib/auth/validation';
 import { haptics } from '@/lib/haptics';
 import type { UserRole } from '@/lib/types/domain';
@@ -88,7 +87,6 @@ export default function CompleteProfileScreen() {
       }
 
       haptics.success();
-      navigatePostAuth(res.role);
     } finally {
       setSubmitting(false);
     }

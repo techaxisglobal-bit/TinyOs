@@ -8,7 +8,6 @@ import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { OTP_CODE_LENGTH, OtpCodeInput } from '@/components/auth/OtpCodeInput';
 import { FontFamilies, GlassButton, GlassCard, useTheme } from '@/design-system';
 import { useAuth } from '@/hooks/useAuth';
-import { navigatePostAuth } from '@/lib/auth/navigation';
 import { haptics } from '@/lib/haptics';
 import { useAppStore } from '@/stores/appStore';
 import { useAuthStore } from '@/stores/authStore';
@@ -122,17 +121,6 @@ export default function VerifyEmailScreen() {
         haptics.success();
         if (pendingWizard) {
           router.replace('/(auth)/admin-wizard');
-          return;
-        }
-        if (res.next === 'complete_profile') {
-          router.replace('/(auth)/complete-profile');
-          return;
-        }
-        const resolvedRole = res.role ?? useAuthStore.getState().activeMembership?.role;
-        if (resolvedRole) {
-          navigatePostAuth(resolvedRole);
-        } else {
-          router.replace('/(auth)/complete-profile');
         }
       } finally {
         submittingRef.current = false;

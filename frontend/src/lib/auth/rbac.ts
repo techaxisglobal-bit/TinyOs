@@ -1,4 +1,11 @@
 import { canonicalizeRoute } from '@/lib/auth/deepLinks';
+import {
+  getAllowedGroupForRole,
+  normalizeRole,
+  ROLE_HOME_ROUTE,
+  ROLE_TO_GROUP,
+  type RouteGroupName,
+} from '@/lib/auth/roles';
 import type {
   ActivityLog,
   AppNotification,
@@ -10,13 +17,8 @@ import type {
   UserRole,
 } from '@/lib/types/domain';
 
-export type RouteGroupName = '(parent)' | '(teacher)' | '(center)';
-
-export const ROLE_TO_ROUTE_GROUP: Record<UserRole, RouteGroupName> = {
-  parent: '(parent)',
-  teacher: '(teacher)',
-  director: '(center)',
-};
+export { ROLE_HOME_ROUTE, ROLE_TO_GROUP, getAllowedGroupForRole, normalizeRole };
+export type { RouteGroupName };
 
 export const ROLE_ROUTE_MATRIX: {
   pattern: string;
@@ -48,6 +50,7 @@ const TEACHER_ONLY_ROOTS = new Set(['(teacher)']);
 const CENTER_ONLY_ROOTS = new Set(['(center)', '(director)', 'attendance', 'director-billing', 'director-messages', 'invites']);
 const STAFF_ONLY_ROOTS = new Set(['kiosk']);
 const SHARED_PROTECTED_ROOTS = new Set(['child', 'activity', 'media', 'chat', 'notifications', 'settings']);
+export const ROLE_GROUP_SEGMENTS = new Set<string>(['(parent)', '(teacher)', '(center)', '(director)']);
 
 /** All protected top-level Expo Router segments requiring an authenticated session. */
 export const ALL_PROTECTED_SEGMENTS = new Set<string>([
@@ -58,21 +61,31 @@ export const ALL_PROTECTED_SEGMENTS = new Set<string>([
   ...SHARED_PROTECTED_ROOTS,
 ]);
 
-/** Checks whether `role` is permitted to open `rawPath` (after canonicalization). */
-export function canAccessRoute(role: UserRole, rawPath: string): boolean {
-  const canonical = canonicalizeRoute(rawPath).split('?')[0].split('#')[0];
-  if (!canonical || canonical === '/') return false;
+/**
+ * Checks whether `rawRole` is permitted to occupy top-level Expo Router segment `firstSegment`.
+ * Uses `useSegments()` values directly (preserving `(parent)`, `(teacher)`, `(center)`) rather than
+ * group-stripped `pathname` strings.
+ */
+export function canRoleAccessSegment(
+  rawRole: unknown,
+  firstSegment: string,
+  secondSegment = ''
+): boolean {
+  const role = normalizeRole(rawRole);
+  if (!role || !firstSegment) return false;
 
-  if (canonical === '/(auth)/kiosk-pin') {
-    return role === 'parent';
-  }
-  if (canonical.startsWith('/(auth)') || canonical.startsWith('/join')) {
+  if (firstSegment === '(auth)') {
+    if (secondSegment === 'kiosk-pin') {
+      return role === 'parent';
+    }
     return true;
   }
-
-  const firstSegment = canonical.replace(/^\/+/, '').split('/')[0] ?? '';
-  if (!firstSegment) return false;
-
+  if (firstSegment === 'join') {
+    return true;
+  }
+  if (ROLE_GROUP_SEGMENTS.has(firstSegment)) {
+    return firstSegment === ROLE_TO_GROUP[role];
+  }
   if (PARENT_ONLY_ROOTS.has(firstSegment)) {
     return role === 'parent';
   }
@@ -89,6 +102,20 @@ export function canAccessRoute(role: UserRole, rawPath: string): boolean {
     return true;
   }
   return false;
+}
+
+/** Checks whether `role` is permitted to open `rawPath` (after canonicalization). */
+export function canAccessRoute(role: UserRole, rawPath: string): boolean {
+  const normalizedRole = normalizeRole(role);
+  if (!normalizedRole) return false;
+
+  const canonical = canonicalizeRoute(rawPath).split('?')[0].split('#')[0];
+  if (!canonical || canonical === '/') return false;
+
+  const parts = canonical.replace(/^\/+/, '').split('/');
+  const firstSegment = parts[0] ?? '';
+  const secondSegment = parts[1] ?? '';
+  return canRoleAccessSegment(normalizedRole, firstSegment, secondSegment);
 }
 
 /** Validates whether a pending deep link target is valid and allowed for `role` after login. */

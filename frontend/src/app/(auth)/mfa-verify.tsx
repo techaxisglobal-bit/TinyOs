@@ -6,7 +6,6 @@ import { StyleSheet, View } from 'react-native';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { OtpCodeInput } from '@/components/auth/OtpCodeInput';
 import { GlassButton, GlassCard, useTheme } from '@/design-system';
-import { navigatePostAuth } from '@/lib/auth/navigation';
 import { haptics } from '@/lib/haptics';
 import { useAuthStore } from '@/stores/authStore';
 
@@ -36,7 +35,6 @@ export default function MfaVerifyScreen() {
         return;
       }
       haptics.success();
-      navigatePostAuth('director');
     } finally {
       setLoading(false);
     }

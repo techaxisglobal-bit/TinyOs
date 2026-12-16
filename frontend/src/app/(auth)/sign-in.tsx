@@ -18,11 +18,9 @@ import {
   useTheme,
 } from '@/design-system';
 import { useAuth } from '@/hooks/useAuth';
-import { navigatePostAuth } from '@/lib/auth/navigation';
 import { signInSchema } from '@/lib/auth/validation';
 import { haptics } from '@/lib/haptics';
 import { useAppStore } from '@/stores/appStore';
-import { type AuthStatus, useAuthStore } from '@/stores/authStore';
 
 type SignInForm = z.infer<typeof signInSchema>;
 
@@ -48,25 +46,6 @@ export default function SignInScreen() {
     defaultValues: { email: '', password: '' },
   });
 
-  const routeAfterAuth = (next: AuthStatus) => {
-    if (next === 'verify_email') {
-      router.replace('/(auth)/verify-email');
-    } else if (next === 'complete_profile') {
-      router.replace('/(auth)/complete-profile');
-    } else if (next === 'mfa_required') {
-      router.replace('/(auth)/mfa-verify');
-    } else if (next === 'role_picker') {
-      router.replace('/(auth)/role-picker');
-    } else {
-      const role = useAuthStore.getState().activeMembership?.role;
-      if (role) {
-        navigatePostAuth(role);
-      } else {
-        router.replace('/(auth)/complete-profile');
-      }
-    }
-  };
-
   const onSubmit = async (data: SignInForm) => {
     if (isBusy) return;
     setFormError(null);
@@ -79,7 +58,6 @@ export default function SignInScreen() {
         return;
       }
       haptics.success();
-      routeAfterAuth(res.next);
     } finally {
       setSubmitting(false);
     }
@@ -195,7 +173,6 @@ export default function SignInScreen() {
         <SocialAuthButtons
           disabled={isBusy}
           onError={setFormError}
-          onSuccessNext={routeAfterAuth}
         />
       </GlassCard>
 

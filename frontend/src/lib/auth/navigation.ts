@@ -6,14 +6,13 @@ import { useAuthStore } from '@/stores/authStore';
 
 import { canonicalizeRoute } from './deepLinks';
 import { canAccessPendingDeepLink } from './rbac';
+import { getHomeHrefForRole, normalizeRole, ROLE_HOME_ROUTE } from './roles';
 
 export { canonicalizeRoute };
 
 /** Canonical home route for each authenticated role. */
-export function routeForRole(role: UserRole): Href {
-  if (role === 'director') return '/(center)/pulse';
-  if (role === 'teacher') return '/(teacher)/room';
-  return '/(parent)/today';
+export function routeForRole(role: UserRole | string): Href {
+  return getHomeHrefForRole(role) ?? ROLE_HOME_ROUTE.parent;
 }
 
 /** Resolves the safe fallback destination for the current session state. */
@@ -28,10 +27,11 @@ export function resolveSafeHome(): Href {
     if (authStatus === 'role_picker') return '/(auth)/role-picker';
     return authStatus === 'signed_out' ? '/(auth)/signed-out' : '/(auth)/welcome';
   }
-  if (!currentUser.consentSignedAt) {
-    return '/(auth)/onboarding';
+  const normalized = normalizeRole(currentUser.role);
+  if (!normalized) {
+    return '/(auth)/welcome';
   }
-  return routeForRole(currentUser.role);
+  return routeForRole(normalized);
 }
 
 /**

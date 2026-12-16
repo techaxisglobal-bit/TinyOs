@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { Baby, Building2, KeyRound, Send, Users } from 'lucide-react-native';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
@@ -21,7 +21,7 @@ import {
   SkeletonShimmer,
   useTheme,
 } from '@/design-system';
-import { navigatePostAuth, safeBack } from '@/lib/auth/navigation';
+import { safeBack } from '@/lib/auth/navigation';
 import { inviteJoinSchema, normalizeInviteCode } from '@/lib/auth/validation';
 import { haptics } from '@/lib/haptics';
 import type { InviteLookupResult } from '@/lib/types/domain';
@@ -145,11 +145,6 @@ export default function InviteRedeemScreen() {
         return;
       }
       haptics.success();
-      if (res.needsVerification) {
-        router.replace('/(auth)/verify-email');
-      } else {
-        navigatePostAuth(res.role);
-      }
     } finally {
       setSubmitting(false);
     }
@@ -183,7 +178,6 @@ export default function InviteRedeemScreen() {
         return;
       }
       haptics.success();
-      navigatePostAuth(res.role);
     } finally {
       setSubmitting(false);
     }

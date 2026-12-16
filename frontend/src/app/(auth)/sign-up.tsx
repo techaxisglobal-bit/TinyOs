@@ -21,12 +21,10 @@ import {
   useTheme,
 } from '@/design-system';
 import { useAuth } from '@/hooks/useAuth';
-import { navigatePostAuth } from '@/lib/auth/navigation';
 import { signUpSchema } from '@/lib/auth/validation';
 import { haptics } from '@/lib/haptics';
 import type { UserRole } from '@/lib/types/domain';
 import { useAppStore } from '@/stores/appStore';
-import { useAuthStore } from '@/stores/authStore';
 
 type SignUpForm = z.infer<typeof signUpSchema>;
 
@@ -96,18 +94,6 @@ export default function SignUpScreen() {
       }
 
       haptics.success();
-      if (res.needsVerification || res.next === 'verify_email') {
-        router.replace('/(auth)/verify-email');
-      } else if (res.next === 'complete_profile') {
-        router.replace('/(auth)/complete-profile');
-      } else {
-        const role = res.role ?? useAuthStore.getState().activeMembership?.role;
-        if (role) {
-          navigatePostAuth(role);
-        } else {
-          router.replace('/(auth)/complete-profile');
-        }
-      }
     } finally {
       setSubmitting(false);
     }

@@ -11,6 +11,7 @@ import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
 
+import { formatRawRole, normalizeRole } from '@/lib/auth/roles';
 import {
   APPLE_AUTH_CODE_KEY,
   clearSecureSessionTokens,
@@ -20,6 +21,22 @@ import {
   supabase,
 } from '@/lib/supabase';
 import type { AuthProviderId, Membership, UserRole } from '@/lib/types/domain';
+
+export class ProfileRoleError extends Error {
+  code: 'QUERY_ERROR' | 'UNKNOWN_ROLE' | 'MISSING_PROFILE';
+  rawRole?: string;
+
+  constructor(
+    code: 'QUERY_ERROR' | 'UNKNOWN_ROLE' | 'MISSING_PROFILE',
+    message: string,
+    rawRole?: string
+  ) {
+    super(message);
+    this.name = 'ProfileRoleError';
+    this.code = code;
+    this.rawRole = rawRole;
+  }
+}
 
 function requireSupabase(): void {
   if (!isSupabaseConfigured) {
@@ -571,7 +588,7 @@ export const authService = {
       supabase
         .from('users')
         .select(
-          'id, organization_id, email, full_name, phone, locale, biometric_enabled, auto_lock_minutes, quiet_hours_start, quiet_hours_end, notification_preferences'
+          'id, organization_id, email, full_name, phone, locale, biometric_enabled, auto_lock_minutes, quiet_hours_start, quiet_hours_end, notification_preferences, consent_signed_at'
         )
         .eq('id', userId)
         .maybeSingle(),
@@ -588,59 +605,111 @@ export const authService = {
     ]);
 
     if (rolesRes.error) {
-      throw rolesRes.error;
+      throw new ProfileRoleError(
+        'QUERY_ERROR',
+        rolesRes.error.message || 'Unable to load role memberships.'
+      );
+    }
+    if (profileRes?.error) {
+      throw new ProfileRoleError(
+        'QUERY_ERROR',
+        profileRes.error.message || 'Unable to load user profile.'
+      );
     }
 
     const authUser = userRes.data?.user;
     const childIds = (guardiansRes.data ?? []).map((g) => g.child_id);
     const consentFromGuardians = (guardiansRes.data ?? []).find((g) => g.consent_signed_at)?.consent_signed_at;
+    const consentFromUsers =
+      profileRes.data && 'consent_signed_at' in profileRes.data
+        ? (profileRes.data.consent_signed_at as string | null)
+        : null;
     const consentFromMeta =
       typeof authUser?.user_metadata?.consent_signed_at === 'string'
         ? authUser.user_metadata.consent_signed_at
         : null;
-    const consentSignedAt = consentFromGuardians ?? consentFromMeta ?? null;
 
+    let rawRoleValue: unknown = null;
     let memberships: Membership[] = (rolesRes.data ?? []).map((r) => {
+      if (rawRoleValue === null) {
+        rawRoleValue = r.role;
+      }
+      const normalized = normalizeRole(r.role);
+      if (!normalized) {
+        throw new ProfileRoleError(
+          'UNKNOWN_ROLE',
+          `Unknown membership role ${formatRawRole(r.role)}.`,
+          r.role === null || r.role === undefined ? 'null' : String(r.role)
+        );
+      }
       const orgRel = Array.isArray(r.organizations) ? r.organizations[0] : r.organizations;
       return {
         id: r.id,
         organizationId: r.organization_id,
         organizationName: orgRel?.name ?? 'TinyOs Center',
-        role: r.role as UserRole,
+        role: normalized,
         isOwner: Boolean(r.is_owner),
         siteId: r.site_id ?? undefined,
         classroomIds: Array.isArray(r.classroom_ids) ? r.classroom_ids : [],
-        childIds: r.role === 'parent' ? childIds : [],
+        childIds: normalized === 'parent' ? childIds : [],
         status: 'active',
       };
     });
 
+    type PartFProfileRow = {
+      id: string;
+      center_id: string | null;
+      organization_id: string | null;
+      role: string | null;
+      onboarding_completed: boolean | null;
+      consent_signed_at?: string | null;
+    };
+
+    let partFData: PartFProfileRow | null = null;
+
     if (memberships.length === 0) {
       const profilesTable = supabase.from('profiles') as { select?: unknown } | null | undefined;
-      const partFProfileRes =
+      const rawProfileRes =
         typeof profilesTable?.select === 'function'
           ? await supabase
               .from('profiles')
-              .select('id, center_id, organization_id, role, onboarding_completed')
+              .select('id, center_id, organization_id, role, onboarding_completed, consent_signed_at')
               .eq('id', userId)
               .maybeSingle()
-          : { data: null };
-      const pf = partFProfileRes.data;
-      const centerId = pf?.center_id ?? pf?.organization_id;
-      if (pf?.onboarding_completed && centerId) {
-        const mappedRole: UserRole =
-          pf.role === 'center_admin'
-            ? 'director'
-            : pf.role === 'teacher'
-              ? 'teacher'
-              : 'parent';
+          : { data: null, error: null };
+      const typedProfileRes = rawProfileRes as {
+        data: PartFProfileRow | null;
+        error: { message?: string } | null;
+      };
+      if (typedProfileRes.error) {
+        throw new ProfileRoleError(
+          'QUERY_ERROR',
+          typedProfileRes.error.message || 'Unable to load profile row.'
+        );
+      }
+      partFData = typedProfileRes.data ?? null;
+      const centerId = partFData?.center_id ?? partFData?.organization_id;
+      if (partFData) {
+        rawRoleValue = partFData.role;
+      }
+      if (partFData?.onboarding_completed && centerId) {
+        const mappedRole = normalizeRole(partFData.role);
+        if (!mappedRole) {
+          throw new ProfileRoleError(
+            'UNKNOWN_ROLE',
+            `Unknown profile role ${formatRawRole(partFData.role)}.`,
+            partFData.role === null || partFData.role === undefined
+              ? 'null'
+              : String(partFData.role)
+          );
+        }
         memberships = [
           {
-            id: `profile-${pf.id}`,
+            id: `profile-${partFData.id}`,
             organizationId: centerId,
             organizationName: 'TinyOs Center',
             role: mappedRole,
-            isOwner: pf.role === 'center_admin',
+            isOwner: mappedRole === 'director',
             classroomIds: [],
             childIds: mappedRole === 'parent' ? childIds : [],
             status: 'active',
@@ -649,8 +718,19 @@ export const authService = {
       }
     }
 
+    const consentFromProfiles = partFData?.consent_signed_at ?? null;
+    const consentSignedAt =
+      consentFromGuardians ??
+      consentFromUsers ??
+      consentFromProfiles ??
+      consentFromMeta ??
+      (partFData?.onboarding_completed ? new Date(0).toISOString() : null);
+
     return {
       profile: profileRes.data,
+      hasProfileRow: Boolean(profileRes.data || partFData || memberships.length > 0),
+      rawRole:
+        rawRoleValue !== null && rawRoleValue !== undefined ? String(rawRoleValue) : null,
       memberships,
       consentSignedAt,
       linkedProviders: extractLinkedProviders(authUser),

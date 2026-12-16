@@ -4,7 +4,6 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { FontFamilies, GlassButton, GlassCard, GlassInput, type GlassInputHandle, Radii, useTheme } from '@/design-system';
-import { navigatePostAuth } from '@/lib/auth/navigation';
 import { wizardClassroomSchema } from '@/lib/auth/validation';
 import { haptics } from '@/lib/haptics';
 import type { Classroom } from '@/lib/types/domain';
@@ -102,7 +101,6 @@ export default function AdminWizardScreen() {
         return;
       }
       haptics.success();
-      navigatePostAuth('director');
     } finally {
       setLoading(false);
     }

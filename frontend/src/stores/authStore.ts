@@ -1,7 +1,7 @@
 import type { Session } from '@supabase/supabase-js';
 import { create } from 'zustand';
 
-import { authService, extractLinkedProviders } from '@/lib/auth/authService';
+import { authService, extractLinkedProviders, ProfileRoleError } from '@/lib/auth/authService';
 import {
   extractAuthErrorDetails,
   mapAuthError,
@@ -28,6 +28,7 @@ export type AuthStatus =
   | 'complete_profile'
   | 'mfa_required'
   | 'role_picker'
+  | 'profile_error'
   | 'authenticated'
   | 'signed_out';
 
@@ -83,19 +84,33 @@ function syncUserToAppStore(user: AppUser, membership: Membership): void {
   }));
 }
 
-async function resolveMembershipsForUser(params: {
+type MembershipLookupResult =
+  | {
+      status: 'ok';
+      userBase: AppUser;
+      memberships: Membership[];
+      linkedProviders: AuthProviderId[];
+      rawRole: string | null;
+    }
+  | {
+      status: 'incomplete';
+      hasProfileRow: boolean;
+      rawRole: string | null;
+    };
+
+async function resolveMembershipLookup(params: {
   userId: string;
   email: string;
   fullName?: string;
   linkedProviders?: AuthProviderId[];
-}): Promise<{
-  userBase: AppUser;
-  memberships: Membership[];
-  linkedProviders: AuthProviderId[];
-} | null> {
+}): Promise<MembershipLookupResult> {
   const authoritative = await authService.fetchAuthoritativeMemberships(params.userId);
   if (!authoritative || authoritative.memberships.length === 0) {
-    return null;
+    return {
+      status: 'incomplete',
+      hasProfileRow: Boolean(authoritative?.hasProfileRow),
+      rawRole: authoritative?.rawRole ?? null,
+    };
   }
 
   const profile = authoritative.profile;
@@ -137,9 +152,34 @@ async function resolveMembershipsForUser(params: {
   };
 
   return {
+    status: 'ok',
     userBase,
     memberships: authoritative.memberships,
     linkedProviders: providers,
+    rawRole: authoritative.rawRole ?? primary.role,
+  };
+}
+
+async function resolveMembershipsForUser(params: {
+  userId: string;
+  email: string;
+  fullName?: string;
+  linkedProviders?: AuthProviderId[];
+}): Promise<{
+  userBase: AppUser;
+  memberships: Membership[];
+  linkedProviders: AuthProviderId[];
+  rawRole: string | null;
+} | null> {
+  const result = await resolveMembershipLookup(params);
+  if (result.status !== 'ok') {
+    return null;
+  }
+  return {
+    userBase: result.userBase,
+    memberships: result.memberships,
+    linkedProviders: result.linkedProviders,
+    rawRole: result.rawRole,
   };
 }
 
@@ -183,6 +223,10 @@ interface AuthState {
   session: Session | null;
   initialized: boolean;
   loading: boolean;
+  profileLoading: boolean;
+  profileError: string | null;
+  rawRole: string | null;
+  isSigningOut: boolean;
   status: AuthStatus;
   signOutReason: SignOutReason;
   debugAuthEnabled: boolean;
@@ -213,6 +257,7 @@ interface AuthState {
   hasKioskPin: boolean;
 
   bootstrapSession: () => Promise<void>;
+  retryProfileLoad: () => Promise<void>;
   setSession: (session: Session | null) => void;
   setPendingDeepLink: (link: string | null) => void;
   consumePendingDeepLink: () => string | null;
@@ -344,10 +389,16 @@ const initialDebugAuth = process.env.EXPO_PUBLIC_DEBUG_AUTH === 'true';
 const savedAutoLock = Number(appStorage.getString(STORAGE_AUTO_LOCK_KEY) ?? '5');
 const initialAutoLock = Number.isFinite(savedAutoLock) && savedAutoLock >= 0 ? savedAutoLock : 5;
 
+let activeBootstrapPromise: Promise<void> | null = null;
+
 export const useAuthStore = create<AuthState>((set, get) => ({
   session: null,
   initialized: false,
   loading: false,
+  profileLoading: false,
+  profileError: null,
+  rawRole: null,
+  isSigningOut: false,
   status: 'unauthenticated',
   signOutReason: null,
   debugAuthEnabled: initialDebugAuth,
@@ -370,6 +421,187 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   hasKioskPin: appStorage.getString(STORAGE_KIOSK_PIN_KEY) === '1',
 
   bootstrapSession: async () => {
+    if (activeBootstrapPromise) {
+      return activeBootstrapPromise;
+    }
+
+    activeBootstrapPromise = (async () => {
+      try {
+        const { session, user } = await authService.getSessionSnapshot();
+        if (!session || !user) {
+          useAppStore.getState().resetSessionData();
+          set({
+            session: null,
+            initialized: true,
+            profileLoading: false,
+            profileError: null,
+            rawRole: null,
+            status: 'unauthenticated',
+            pendingUser: null,
+            memberships: [],
+            activeMembership: null,
+            linkedProviders: [],
+          });
+          return;
+        }
+
+        set({
+          session,
+          ...(get().initialized ? { profileLoading: true, profileError: null } : {}),
+        });
+        const providers = extractLinkedProviders(user);
+
+        if (!user.email_confirmed_at && providers.includes('email')) {
+          set({
+            initialized: true,
+            profileLoading: false,
+            profileError: null,
+            status: 'verify_email',
+            pendingVerificationEmail: user.email ?? null,
+            linkedProviders: providers,
+          });
+          return;
+        }
+
+        const mfa = await authService.checkAdminMfaRequired();
+        const lookup = await resolveMembershipLookup({
+          userId: user.id,
+          email: user.email ?? '',
+          fullName:
+            typeof user.user_metadata?.full_name === 'string'
+              ? user.user_metadata.full_name
+              : undefined,
+          linkedProviders: providers,
+        });
+
+        if (lookup.status === 'incomplete') {
+          if (
+            !lookup.hasProfileRow &&
+            !providers.some((p) => p !== 'email') &&
+            !get().pendingRegistration &&
+            !get().pendingWizard
+          ) {
+            set({
+              initialized: true,
+              profileLoading: false,
+              status: 'profile_error',
+              profileError:
+                'Missing profile row: no row was found in public.profiles, public.users, or public.roles for this account.',
+              rawRole: lookup.rawRole,
+              linkedProviders: providers,
+              memberships: [],
+              activeMembership: null,
+            });
+            return;
+          }
+
+          set({
+            initialized: true,
+            profileLoading: false,
+            profileError: null,
+            rawRole: lookup.rawRole,
+            status: 'complete_profile',
+            pendingUser: buildPendingProfileUser({
+              userId: user.id,
+              email: user.email ?? '',
+              fullName:
+                typeof user.user_metadata?.full_name === 'string'
+                  ? user.user_metadata.full_name
+                  : undefined,
+              providers,
+            }),
+            linkedProviders: providers,
+            memberships: [],
+            activeMembership: null,
+          });
+          return;
+        }
+
+        const savedMembershipId = appStorage.getString(STORAGE_ACTIVE_MEMBERSHIP_KEY);
+        const selected =
+          lookup.memberships.find((m) => m.id === savedMembershipId) ?? lookup.memberships[0];
+
+        if (mfa.required && mfa.factorId) {
+          set({
+            initialized: true,
+            profileLoading: false,
+            profileError: null,
+            rawRole: lookup.rawRole,
+            status: 'mfa_required',
+            mfaFactorId: mfa.factorId,
+            pendingUser: lookup.userBase,
+            linkedProviders: lookup.linkedProviders,
+            memberships: lookup.memberships,
+            activeMembership: selected,
+          });
+          return;
+        }
+
+        if (lookup.memberships.length > 1 && !savedMembershipId) {
+          set({
+            initialized: true,
+            profileLoading: false,
+            profileError: null,
+            rawRole: lookup.rawRole,
+            status: 'role_picker',
+            pendingUser: lookup.userBase,
+            linkedProviders: lookup.linkedProviders,
+            memberships: lookup.memberships,
+            activeMembership: selected,
+          });
+          return;
+        }
+
+        syncUserToAppStore(lookup.userBase, selected);
+        set({
+          initialized: true,
+          profileLoading: false,
+          profileError: null,
+          rawRole: lookup.rawRole,
+          status: 'authenticated',
+          pendingUser: null,
+          linkedProviders: lookup.linkedProviders,
+          memberships: lookup.memberships,
+          activeMembership: selected,
+        });
+      } catch (err) {
+        const currentSession = get().session;
+        if (err instanceof ProfileRoleError || currentSession) {
+          set({
+            initialized: true,
+            profileLoading: false,
+            status: 'profile_error',
+            profileError:
+              err instanceof Error && err.message
+                ? err.message
+                : 'Unable to load profile or role assignment.',
+            rawRole: err instanceof ProfileRoleError ? (err.rawRole ?? null) : null,
+          });
+          return;
+        }
+
+        useAppStore.getState().resetSessionData();
+        set({
+          initialized: true,
+          profileLoading: false,
+          profileError: null,
+          rawRole: null,
+          status: 'unauthenticated',
+          memberships: [],
+          activeMembership: null,
+          pendingUser: null,
+          linkedProviders: [],
+        });
+      } finally {
+        activeBootstrapPromise = null;
+      }
+    })();
+
+    return activeBootstrapPromise;
+  },
+
+  retryProfileLoad: async () => {
+    set({ profileLoading: true, profileError: null });
     try {
       const { session, user } = await authService.getSessionSnapshot();
       if (!session || !user) {
@@ -377,6 +609,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         set({
           session: null,
           initialized: true,
+          profileLoading: false,
+          profileError: null,
+          rawRole: null,
           status: 'unauthenticated',
           pendingUser: null,
           memberships: [],
@@ -388,19 +623,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       set({ session });
       const providers = extractLinkedProviders(user);
-
-      if (!user.email_confirmed_at && providers.includes('email')) {
-        set({
-          initialized: true,
-          status: 'verify_email',
-          pendingVerificationEmail: user.email ?? null,
-          linkedProviders: providers,
-        });
-        return;
-      }
-
       const mfa = await authService.checkAdminMfaRequired();
-      const resolved = await resolveMembershipsForUser({
+      const lookup = await resolveMembershipLookup({
         userId: user.id,
         email: user.email ?? '',
         fullName:
@@ -410,9 +634,26 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         linkedProviders: providers,
       });
 
-      if (!resolved) {
+      if (lookup.status === 'incomplete') {
+        if (!lookup.hasProfileRow && !providers.some((p) => p !== 'email')) {
+          set({
+            initialized: true,
+            profileLoading: false,
+            status: 'profile_error',
+            profileError:
+              'Missing profile row: no row was found in public.profiles, public.users, or public.roles for this account.',
+            rawRole: lookup.rawRole,
+            linkedProviders: providers,
+            memberships: [],
+            activeMembership: null,
+          });
+          return;
+        }
         set({
           initialized: true,
+          profileLoading: false,
+          profileError: null,
+          rawRole: lookup.rawRole,
           status: 'complete_profile',
           pendingUser: buildPendingProfileUser({
             userId: user.id,
@@ -432,57 +673,75 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       const savedMembershipId = appStorage.getString(STORAGE_ACTIVE_MEMBERSHIP_KEY);
       const selected =
-        resolved.memberships.find((m) => m.id === savedMembershipId) ?? resolved.memberships[0];
+        lookup.memberships.find((m) => m.id === savedMembershipId) ?? lookup.memberships[0];
 
       if (mfa.required && mfa.factorId) {
         set({
           initialized: true,
+          profileLoading: false,
+          profileError: null,
+          rawRole: lookup.rawRole,
           status: 'mfa_required',
           mfaFactorId: mfa.factorId,
-          pendingUser: resolved.userBase,
-          linkedProviders: resolved.linkedProviders,
-          memberships: resolved.memberships,
+          pendingUser: lookup.userBase,
+          linkedProviders: lookup.linkedProviders,
+          memberships: lookup.memberships,
           activeMembership: selected,
         });
         return;
       }
 
-      if (resolved.memberships.length > 1 && !savedMembershipId) {
+      if (lookup.memberships.length > 1 && !savedMembershipId) {
         set({
           initialized: true,
+          profileLoading: false,
+          profileError: null,
+          rawRole: lookup.rawRole,
           status: 'role_picker',
-          pendingUser: resolved.userBase,
-          linkedProviders: resolved.linkedProviders,
-          memberships: resolved.memberships,
+          pendingUser: lookup.userBase,
+          linkedProviders: lookup.linkedProviders,
+          memberships: lookup.memberships,
           activeMembership: selected,
         });
         return;
       }
 
-      syncUserToAppStore(resolved.userBase, selected);
+      syncUserToAppStore(lookup.userBase, selected);
       set({
         initialized: true,
+        profileLoading: false,
+        profileError: null,
+        rawRole: lookup.rawRole,
         status: 'authenticated',
         pendingUser: null,
-        linkedProviders: resolved.linkedProviders,
-        memberships: resolved.memberships,
+        linkedProviders: lookup.linkedProviders,
+        memberships: lookup.memberships,
         activeMembership: selected,
       });
-    } catch {
-      await authService.signOut().catch(() => {});
-      useAppStore.getState().resetSessionData();
+    } catch (err) {
       set({
         initialized: true,
-        status: 'unauthenticated',
-        memberships: [],
-        activeMembership: null,
-        pendingUser: null,
-        linkedProviders: [],
+        profileLoading: false,
+        status: 'profile_error',
+        profileError:
+          err instanceof Error && err.message
+            ? err.message
+            : 'Unable to load profile or role assignment.',
+        rawRole: err instanceof ProfileRoleError ? (err.rawRole ?? null) : null,
       });
     }
   },
 
-  setSession: (session) => set({ session }),
+  setSession: (session) => {
+    const prev = get().session;
+    if (
+      prev?.access_token === session?.access_token &&
+      prev?.user?.id === session?.user?.id
+    ) {
+      return;
+    }
+    set({ session });
+  },
 
   setPendingDeepLink: (link) => set({ pendingDeepLink: link }),
 
@@ -527,15 +786,31 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
 
       const mfa = await authService.checkAdminMfaRequired();
-      const resolved = await resolveMembershipsForUser({
+      const lookup = await resolveMembershipLookup({
         userId: res.user.id,
         email: res.user.email ?? email.trim().toLowerCase(),
         linkedProviders: providers,
       });
 
-      if (!resolved) {
+      if (lookup.status === 'incomplete') {
+        if (!lookup.hasProfileRow && !get().pendingRegistration && !get().pendingWizard) {
+          set({
+            status: 'profile_error',
+            profileError:
+              'Missing profile row: no row was found in public.profiles, public.users, or public.roles for this account.',
+            rawRole: lookup.rawRole,
+            pendingUser: null,
+            linkedProviders: providers,
+            memberships: [],
+            activeMembership: null,
+          });
+          return { ok: true, next: 'profile_error' };
+        }
+
         set({
           status: 'complete_profile',
+          profileError: null,
+          rawRole: lookup.rawRole,
           pendingUser: buildPendingProfileUser({
             userId: res.user.id,
             email: res.user.email ?? email.trim().toLowerCase(),
@@ -555,38 +830,53 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (mfa.required && mfa.factorId) {
         set({
           status: 'mfa_required',
+          profileError: null,
+          rawRole: lookup.rawRole,
           mfaFactorId: mfa.factorId,
-          pendingUser: resolved.userBase,
-          linkedProviders: resolved.linkedProviders,
-          memberships: resolved.memberships,
-          activeMembership: resolved.memberships[0],
+          pendingUser: lookup.userBase,
+          linkedProviders: lookup.linkedProviders,
+          memberships: lookup.memberships,
+          activeMembership: lookup.memberships[0],
         });
         return { ok: true, next: 'mfa_required' };
       }
 
-      if (resolved.memberships.length > 1) {
+      if (lookup.memberships.length > 1) {
         set({
           status: 'role_picker',
-          pendingUser: resolved.userBase,
-          linkedProviders: resolved.linkedProviders,
-          memberships: resolved.memberships,
-          activeMembership: resolved.memberships[0],
+          profileError: null,
+          rawRole: lookup.rawRole,
+          pendingUser: lookup.userBase,
+          linkedProviders: lookup.linkedProviders,
+          memberships: lookup.memberships,
+          activeMembership: lookup.memberships[0],
         });
         return { ok: true, next: 'role_picker' };
       }
 
-      const primary = resolved.memberships[0];
-      syncUserToAppStore(resolved.userBase, primary);
+      const primary = lookup.memberships[0];
+      syncUserToAppStore(lookup.userBase, primary);
       set({
         status: 'authenticated',
+        profileError: null,
+        rawRole: lookup.rawRole,
         signOutReason: null,
         pendingUser: null,
-        linkedProviders: resolved.linkedProviders,
-        memberships: resolved.memberships,
+        linkedProviders: lookup.linkedProviders,
+        memberships: lookup.memberships,
         activeMembership: primary,
       });
       return { ok: true, next: 'authenticated' };
     } catch (err) {
+      if (err instanceof ProfileRoleError) {
+        set({
+          status: 'profile_error',
+          profileError: err.message,
+          rawRole: err.rawRole ?? null,
+          lastRawAuthError: buildRawAuthError('signInWithPassword', err),
+        });
+        return { ok: true, next: 'profile_error' };
+      }
       const errMsg =
         err && typeof err === 'object' && 'message' in err
           ? String((err as { message?: unknown }).message ?? '').toLowerCase()
@@ -781,16 +1071,18 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ session: oauthRes.session ?? null });
       const providers = extractLinkedProviders(oauthRes.user);
       const mfa = await authService.checkAdminMfaRequired();
-      const resolved = await resolveMembershipsForUser({
+      const lookup = await resolveMembershipLookup({
         userId: oauthRes.user.id,
         email: oauthRes.email ?? oauthRes.user.email ?? '',
         fullName: oauthRes.fullName,
         linkedProviders: providers,
       });
 
-      if (!resolved) {
+      if (lookup.status === 'incomplete') {
         set({
           status: 'complete_profile',
+          profileError: null,
+          rawRole: lookup.rawRole,
           signOutReason: null,
           pendingUser: buildPendingProfileUser({
             userId: oauthRes.user.id,
@@ -808,38 +1100,53 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (mfa.required && mfa.factorId) {
         set({
           status: 'mfa_required',
+          profileError: null,
+          rawRole: lookup.rawRole,
           mfaFactorId: mfa.factorId,
-          pendingUser: resolved.userBase,
-          linkedProviders: resolved.linkedProviders,
-          memberships: resolved.memberships,
-          activeMembership: resolved.memberships[0],
+          pendingUser: lookup.userBase,
+          linkedProviders: lookup.linkedProviders,
+          memberships: lookup.memberships,
+          activeMembership: lookup.memberships[0],
         });
         return { ok: true, next: 'mfa_required' };
       }
 
-      if (resolved.memberships.length > 1) {
+      if (lookup.memberships.length > 1) {
         set({
           status: 'role_picker',
-          pendingUser: resolved.userBase,
-          linkedProviders: resolved.linkedProviders,
-          memberships: resolved.memberships,
-          activeMembership: resolved.memberships[0],
+          profileError: null,
+          rawRole: lookup.rawRole,
+          pendingUser: lookup.userBase,
+          linkedProviders: lookup.linkedProviders,
+          memberships: lookup.memberships,
+          activeMembership: lookup.memberships[0],
         });
         return { ok: true, next: 'role_picker' };
       }
 
-      const primary = resolved.memberships[0];
-      syncUserToAppStore(resolved.userBase, primary);
+      const primary = lookup.memberships[0];
+      syncUserToAppStore(lookup.userBase, primary);
       set({
         status: 'authenticated',
+        profileError: null,
+        rawRole: lookup.rawRole,
         signOutReason: null,
         pendingUser: null,
-        linkedProviders: resolved.linkedProviders,
-        memberships: resolved.memberships,
+        linkedProviders: lookup.linkedProviders,
+        memberships: lookup.memberships,
         activeMembership: primary,
       });
       return { ok: true, next: 'authenticated' };
     } catch (err) {
+      if (err instanceof ProfileRoleError) {
+        set({
+          status: 'profile_error',
+          profileError: err.message,
+          rawRole: err.rawRole ?? null,
+          lastRawAuthError: buildRawAuthError(`signInWithOAuth:${provider}`, err),
+        });
+        return { ok: true, next: 'profile_error' };
+      }
       set({ lastRawAuthError: buildRawAuthError(`signInWithOAuth:${provider}`, err) });
       return { ok: false, error: mapAuthError(err) };
     } finally {
@@ -1600,27 +1907,35 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   signOut: async (reason = 'user') => {
-    await authService.signOut();
-    useAppStore.getState().resetSessionData();
-    queryClient.clear();
-    clearSessionStorage();
-    set({
-      session: null,
-      status: 'signed_out',
-      signOutReason: reason,
-      pendingDeepLink: null,
-      pendingVerificationEmail: null,
-      pendingRecoveryEmail: null,
-      pendingRegistration: null,
-      pendingWizard: null,
-      mfaFactorId: null,
-      pendingUser: null,
-      linkedProviders: [],
-      memberships: [],
-      activeMembership: null,
-      invites: [],
-      lastBackgroundAt: null,
-    });
+    set({ isSigningOut: true });
+    try {
+      await authService.signOut();
+      useAppStore.getState().resetSessionData();
+      queryClient.clear();
+      clearSessionStorage();
+      set({
+        session: null,
+        profileLoading: false,
+        profileError: null,
+        rawRole: null,
+        status: 'signed_out',
+        signOutReason: reason,
+        pendingDeepLink: null,
+        pendingVerificationEmail: null,
+        pendingRecoveryEmail: null,
+        pendingRegistration: null,
+        pendingWizard: null,
+        mfaFactorId: null,
+        pendingUser: null,
+        linkedProviders: [],
+        memberships: [],
+        activeMembership: null,
+        invites: [],
+        lastBackgroundAt: null,
+      });
+    } finally {
+      set({ isSigningOut: false });
+    }
   },
 
   clearSignedOutState: () =>

@@ -19,13 +19,14 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { Fingerprint } from 'lucide-react-native';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Appearance, AppState, Platform, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { FadeOut, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { SafeAreaProvider, initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ProfileErrorScreen } from '@/components/auth/ProfileErrorScreen';
 import { AuthProvider } from '@/hooks/useAuth';
 import { configureGoogleSignIn } from '@/lib/auth/authService';
 
@@ -42,7 +43,16 @@ import {
 } from '@/design-system';
 import { parseTinyOsUrl } from '@/lib/auth/deepLinks';
 import { canonicalizeRoute, routeForRole } from '@/lib/auth/navigation';
-import { ALL_PROTECTED_SEGMENTS, canAccessRoute } from '@/lib/auth/rbac';
+import {
+  ALL_PROTECTED_SEGMENTS,
+  ROLE_GROUP_SEGMENTS,
+  ROLE_HOME_ROUTE,
+  ROLE_TO_GROUP,
+  canAccessPendingDeepLink,
+  canAccessRoute,
+  canRoleAccessSegment,
+  normalizeRole,
+} from '@/lib/auth/rbac';
 import '@/lib/i18n';
 import '@/lib/notifications';
 import { mmkvPersister, queryClient } from '@/lib/queryClient';
@@ -148,19 +158,8 @@ function BiometricLockOverlay() {
   );
 }
 
-const PROTECTED_SEGMENTS = ALL_PROTECTED_SEGMENTS;
-
-const LOGIN_ONLY_AUTH_ROUTES = new Set([
-  'welcome',
-  'sign-in',
-  'sign-up',
-  'signed-out',
-  'forgot-password',
-  'verify-email',
-  'complete-profile',
-  'admin-signup',
-  'invite',
-]);
+const LOOP_MAX_REDIRECTS = 5;
+const LOOP_WINDOW_MS = 2000;
 
 function AnimatedSplashOverlay({ onDone }: { onDone: () => void }) {
   const { colors, reduceMotion } = useTheme();
@@ -224,14 +223,39 @@ function AnimatedSplashOverlay({ onDone }: { onDone: () => void }) {
   );
 }
 
-function AuthRouteAndLinkGuard() {
+export function AuthRouteAndLinkGuard() {
   const segments = useSegments();
   const pathname = usePathname();
-  const currentUser = useAppStore((s) => s.currentUser);
-  const authStatus = useAuthStore((s) => s.status);
+  const pathnameRef = useRef(pathname);
+
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
+
   const authInitialized = useAuthStore((s) => s.initialized);
+  const authStatus = useAuthStore((s) => s.status);
+  const sessionPresent = useAuthStore((s) => Boolean(s.session));
+  const profileLoading = useAuthStore((s) => s.profileLoading);
+  const profileError = useAuthStore((s) => s.profileError);
+  const rawRole = useAuthStore((s) => s.rawRole);
+  const retryProfileLoad = useAuthStore((s) => s.retryProfileLoad);
+  const signOut = useAuthStore((s) => s.signOut);
+  const hasPendingWizard = useAuthStore((s) => Boolean(s.pendingWizard));
   const setPendingDeepLink = useAuthStore((s) => s.setPendingDeepLink);
+  const consumePendingDeepLink = useAuthStore((s) => s.consumePendingDeepLink);
+
+  const currentUserRoleRaw = useAppStore((s) => s.currentUser?.role ?? null);
+  const hasCurrentUser = useAppStore((s) => Boolean(s.currentUser));
   const incomingUrl = Linking.useURL();
+
+  const normalizedRole = normalizeRole(currentUserRoleRaw);
+  const allowedGroup = normalizedRole ? ROLE_TO_GROUP[normalizedRole] : null;
+  const firstSegment = (segments as string[])[0] ?? '';
+  const secondSegment = (segments as string[])[1] ?? '';
+
+  const lastRedirectKeyRef = useRef<string | null>(null);
+  const redirectTimestampsRef = useRef<number[]>([]);
+  const [loopHalted, setLoopHalted] = useState(false);
 
   useEffect(() => {
     const sub = Notifications.addNotificationResponseReceivedListener((response) => {
@@ -284,72 +308,201 @@ function AuthRouteAndLinkGuard() {
     }
   }, [incomingUrl, setPendingDeepLink]);
 
-  useEffect(() => {
-    if (!authInitialized) return;
-    const firstSegment = segments[0];
-    if (!firstSegment) return;
+  const isInvalidAuthenticatedRole =
+    authStatus === 'authenticated' && (!hasCurrentUser || !normalizedRole || !allowedGroup);
+  const showProfileErrorScreen =
+    authInitialized &&
+    !profileLoading &&
+    (authStatus === 'profile_error' || (sessionPresent && isInvalidAuthenticatedRole));
 
-    if (!currentUser && PROTECTED_SEGMENTS.has(firstSegment)) {
-      const canonical = pathname ? canonicalizeRoute(pathname) : '';
-      if (canonical && canonical !== '/' && !canonical.startsWith('/(auth)')) {
-        setPendingDeepLink(canonical);
-      }
-      if (router.canDismiss()) {
-        router.dismissAll();
-      }
-      if (authStatus === 'verify_email') {
-        router.replace('/(auth)/verify-email');
-      } else if (authStatus === 'complete_profile') {
-        router.replace('/(auth)/complete-profile');
-      } else {
-        router.replace(authStatus === 'signed_out' ? '/(auth)/signed-out' : '/(auth)/welcome');
-      }
+  useEffect(() => {
+    if (!authInitialized) {
       return;
     }
 
-    if (!currentUser && authStatus === 'verify_email' && firstSegment === '(auth)') {
-      const secondSegment = (segments as string[])[1] ?? '';
-      if (secondSegment !== 'verify-email' && secondSegment !== 'reset-password') {
-        router.replace('/(auth)/verify-email');
-        return;
-      }
+    if (sessionPresent && profileLoading) {
+      return;
     }
 
-    if (!currentUser && authStatus === 'complete_profile' && firstSegment === '(auth)') {
-      const secondSegment = (segments as string[])[1] ?? '';
-      if (secondSegment !== 'complete-profile' && secondSegment !== 'invite') {
-        router.replace('/(auth)/complete-profile');
-        return;
-      }
+    if (authStatus === 'profile_error' || (sessionPresent && isInvalidAuthenticatedRole)) {
+      lastRedirectKeyRef.current = null;
+      return;
     }
 
-    if (currentUser) {
-      const secondSegment = (segments as string[])[1] ?? '';
-      if (
+    if (loopHalted) {
+      return;
+    }
+
+    const performRedirect = (target: Href) => {
+      const targetStr = String(target);
+      const redirectKey = `${authStatus}|${normalizedRole ?? 'none'}|${firstSegment}|${secondSegment}->${targetStr}`;
+      if (lastRedirectKeyRef.current === redirectKey) {
+        return;
+      }
+
+      const now = Date.now();
+      const recent = redirectTimestampsRef.current.filter((t) => now - t < LOOP_WINDOW_MS);
+      recent.push(now);
+      redirectTimestampsRef.current = recent;
+
+      if (recent.length > LOOP_MAX_REDIRECTS) {
+        setLoopHalted(true);
+        return;
+      }
+
+      lastRedirectKeyRef.current = redirectKey;
+      if (typeof router.canDismiss === 'function' && router.canDismiss()) {
+        router.dismissAll();
+      }
+      router.replace(target);
+    };
+
+    if (authStatus === 'verify_email') {
+      const allowedVerify =
         firstSegment === '(auth)' &&
-        currentUser.consentSignedAt &&
-        authStatus === 'authenticated' &&
-        LOGIN_ONLY_AUTH_ROUTES.has(secondSegment)
-      ) {
-        router.replace(routeForRole(currentUser.role));
+        (secondSegment === 'verify-email' ||
+          secondSegment === 'reset-password' ||
+          (hasPendingWizard && secondSegment === 'admin-wizard'));
+      if (!allowedVerify) {
+        performRedirect('/(auth)/verify-email');
+        return;
+      }
+      lastRedirectKeyRef.current = null;
+      return;
+    }
+
+    if (authStatus === 'complete_profile') {
+      const allowedComplete =
+        (firstSegment === '(auth)' &&
+          (secondSegment === 'complete-profile' ||
+            secondSegment === 'invite' ||
+            (hasPendingWizard && secondSegment === 'admin-wizard'))) ||
+        firstSegment === 'join';
+      if (!allowedComplete) {
+        performRedirect('/(auth)/complete-profile');
+        return;
+      }
+      lastRedirectKeyRef.current = null;
+      return;
+    }
+
+    if (authStatus === 'mfa_required') {
+      if (!(firstSegment === '(auth)' && secondSegment === 'mfa-verify')) {
+        performRedirect('/(auth)/mfa-verify');
+        return;
+      }
+      lastRedirectKeyRef.current = null;
+      return;
+    }
+
+    if (authStatus === 'role_picker') {
+      if (!(firstSegment === '(auth)' && secondSegment === 'role-picker')) {
+        performRedirect('/(auth)/role-picker');
+        return;
+      }
+      lastRedirectKeyRef.current = null;
+      return;
+    }
+
+    if (authStatus === 'authenticated' && hasCurrentUser && normalizedRole && allowedGroup) {
+      if (firstSegment === allowedGroup) {
+        lastRedirectKeyRef.current = null;
         return;
       }
 
-      const currentPath =
-        pathname && pathname !== '/'
-          ? pathname
-          : `/${segments.filter(Boolean).join('/')}`;
-
-      if (!canAccessRoute(currentUser.role, currentPath)) {
-        if (router.canDismiss()) {
-          router.dismissAll();
+      if (firstSegment === '(auth)') {
+        if (
+          (hasPendingWizard && secondSegment === 'admin-wizard') ||
+          secondSegment === 'reset-password'
+        ) {
+          lastRedirectKeyRef.current = null;
+          return;
         }
-        router.replace(routeForRole(currentUser.role));
+        const pendingLink = consumePendingDeepLink();
+        const targetHref: Href =
+          pendingLink && canAccessPendingDeepLink(normalizedRole, pendingLink)
+            ? (pendingLink as Href)
+            : ROLE_HOME_ROUTE[normalizedRole];
+        performRedirect(targetHref);
+        return;
+      }
+
+      if (!firstSegment || firstSegment === 'index') {
+        const pendingLink = consumePendingDeepLink();
+        const targetHref: Href =
+          pendingLink && canAccessPendingDeepLink(normalizedRole, pendingLink)
+            ? (pendingLink as Href)
+            : ROLE_HOME_ROUTE[normalizedRole];
+        performRedirect(targetHref);
+        return;
+      }
+
+      if (ROLE_GROUP_SEGMENTS.has(firstSegment)) {
+        performRedirect(ROLE_HOME_ROUTE[normalizedRole]);
+        return;
+      }
+
+      if (!canRoleAccessSegment(normalizedRole, firstSegment, secondSegment)) {
+        performRedirect(ROLE_HOME_ROUTE[normalizedRole]);
+        return;
+      }
+
+      lastRedirectKeyRef.current = null;
+      return;
+    }
+
+    // Unauthenticated or signed out
+    if (firstSegment === '(auth)' || firstSegment === 'join') {
+      lastRedirectKeyRef.current = null;
+      return;
+    }
+
+    if (ALL_PROTECTED_SEGMENTS.has(firstSegment)) {
+      const canonical = pathnameRef.current ? canonicalizeRoute(pathnameRef.current) : '';
+      if (canonical && canonical !== '/' && !canonical.startsWith('/(auth)')) {
+        setPendingDeepLink(canonical);
       }
     }
-  }, [authInitialized, authStatus, currentUser, pathname, segments, setPendingDeepLink]);
 
-  return null;
+    const unauthTarget: Href =
+      authStatus === 'signed_out' ? '/(auth)/signed-out' : '/(auth)/welcome';
+    performRedirect(unauthTarget);
+  }, [
+    allowedGroup,
+    authInitialized,
+    authStatus,
+    consumePendingDeepLink,
+    firstSegment,
+    hasCurrentUser,
+    hasPendingWizard,
+    isInvalidAuthenticatedRole,
+    loopHalted,
+    normalizedRole,
+    profileLoading,
+    secondSegment,
+    sessionPresent,
+    setPendingDeepLink,
+  ]);
+
+  if (!showProfileErrorScreen) {
+    return null;
+  }
+
+  return (
+    <View style={[StyleSheet.absoluteFill, guardStyles.profileErrorLayer]} testID="profile-error-layer">
+      <ProfileErrorScreen
+        reason={profileError ?? 'Missing profile or invalid role assignment.'}
+        rawRole={rawRole !== null ? rawRole : currentUserRoleRaw}
+        loading={profileLoading}
+        onRetry={() => {
+          retryProfileLoad().catch(() => {});
+        }}
+        onSignOut={() => {
+          signOut('user').catch(() => {});
+        }}
+      />
+    </View>
+  );
 }
 
 function RootLayoutShell() {
@@ -560,5 +713,11 @@ const styles = StyleSheet.create({
   splashTag: {
     fontFamily: FontFamilies.medium,
     fontSize: 14,
+  },
+});
+
+const guardStyles = StyleSheet.create({
+  profileErrorLayer: {
+    zIndex: 90,
   },
 });

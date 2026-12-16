@@ -5,7 +5,6 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { FontFamilies, GlassCard, useTheme } from '@/design-system';
-import { navigatePostAuth } from '@/lib/auth/navigation';
 import { haptics } from '@/lib/haptics';
 import type { Membership } from '@/lib/types/domain';
 import { useAuthStore } from '@/stores/authStore';
@@ -19,7 +18,6 @@ export default function RolePickerScreen() {
   const pick = (m: Membership) => {
     haptics.success();
     selectMembership(m.id);
-    navigatePostAuth(m.role);
   };
 
   return (

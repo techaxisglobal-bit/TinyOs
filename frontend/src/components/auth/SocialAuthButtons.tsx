@@ -1,15 +1,13 @@
 import * as AppleAuthentication from 'expo-apple-authentication';
-import { router } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
 import { GoogleLogoIcon } from '@/components/auth/GoogleLogoIcon';
 import { GlassButton, useTheme } from '@/design-system';
 import { useAuth } from '@/hooks/useAuth';
-import { navigatePostAuth } from '@/lib/auth/navigation';
 import { haptics } from '@/lib/haptics';
 import { useAppStore } from '@/stores/appStore';
-import { type AuthStatus, useAuthStore } from '@/stores/authStore';
+import type { AuthStatus } from '@/stores/authStore';
 
 export interface SocialAuthButtonsProps {
   disabled?: boolean;
@@ -82,24 +80,6 @@ export function SocialAuthButtons({
       haptics.success();
       if (onSuccessNext) {
         onSuccessNext(res.next);
-        return;
-      }
-
-      if (res.next === 'complete_profile') {
-        router.replace('/(auth)/complete-profile');
-      } else if (res.next === 'verify_email') {
-        router.replace('/(auth)/verify-email');
-      } else if (res.next === 'mfa_required') {
-        router.replace('/(auth)/mfa-verify');
-      } else if (res.next === 'role_picker') {
-        router.replace('/(auth)/role-picker');
-      } else {
-        const role = useAuthStore.getState().activeMembership?.role;
-        if (role) {
-          navigatePostAuth(role);
-        } else {
-          router.replace('/(auth)/complete-profile');
-        }
       }
     } finally {
       setPendingProvider(null);

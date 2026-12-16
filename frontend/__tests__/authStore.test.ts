@@ -457,7 +457,7 @@ describe('Real Auth Store: Email, Roles, Lockout, Cold-Start, Invites, Password 
     expect(useAuthStore.getState().status).toBe('unauthenticated');
   });
 
-  it('verifies 6-digit email OTP, auto-resends on unconfirmed login, and completes recovery OTP flow', async () => {
+  it('verifies 6-to-8-digit email OTP, auto-resends on unconfirmed login, and completes recovery OTP flow', async () => {
     const confirmedUser = {
       id: 'otp-user-1',
       email: 'family@tinyos.app',
@@ -509,10 +509,19 @@ describe('Real Auth Store: Email, Roles, Lockout, Cold-Start, Invites, Password 
     const badOtp = await useAuthStore.getState().verifyEmailOtp('123');
     expect(badOtp.ok).toBe(false);
 
-    const okOtp = await useAuthStore.getState().verifyEmailOtp('123456');
+    const okSixOtp = await useAuthStore.getState().verifyEmailOtp('123456');
     expect(verifyOtpSpy).toHaveBeenCalledWith({
       email: 'family@tinyos.app',
       token: '123456',
+      type: 'email',
+    });
+    expect(okSixOtp).toEqual({ ok: true, next: 'authenticated', role: 'parent' });
+
+    useAuthStore.setState({ status: 'verify_email', pendingVerificationEmail: 'family@tinyos.app' });
+    const okOtp = await useAuthStore.getState().verifyEmailOtp('12345678');
+    expect(verifyOtpSpy).toHaveBeenCalledWith({
+      email: 'family@tinyos.app',
+      token: '12345678',
       type: 'email',
     });
     expect(okOtp).toEqual({ ok: true, next: 'authenticated', role: 'parent' });
@@ -550,11 +559,11 @@ describe('Real Auth Store: Email, Roles, Lockout, Cold-Start, Invites, Password 
       data: { user: confirmedUser as never, session: { access_token: 'rec-sess-1' } as never },
       error: null,
     });
-    const recRes = await useAuthStore.getState().verifyRecoveryOtp('family@tinyos.app', '654321');
+    const recRes = await useAuthStore.getState().verifyRecoveryOtp('family@tinyos.app', '87654321');
     expect(recRes).toEqual({ ok: true });
     expect(verifyOtpSpy).toHaveBeenLastCalledWith({
       email: 'family@tinyos.app',
-      token: '654321',
+      token: '87654321',
       type: 'recovery',
     });
 

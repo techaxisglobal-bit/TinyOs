@@ -148,7 +148,7 @@ export const inviteJoinSchema = z
 export const otpCodeSchema = z
   .string()
   .trim()
-  .regex(/^\d{6}$/, 'Enter the 6-digit code sent to your email.');
+  .regex(/^\d{6,8}$/, 'Enter the 6 to 8-digit verification code sent to your email.');
 
 export const forgotPasswordSchema = z.object({
   email: emailSchema,
@@ -341,7 +341,7 @@ export function mapAuthError(err: unknown, isOnline = true): string {
     lower.includes('email not confirmed') ||
     lower.includes('email_not_confirmed')
   ) {
-    return 'Please verify your email address with the 6-digit code sent to your inbox.';
+    return 'Please verify your email address with the verification code sent to your inbox.';
   }
   if (
     lower.includes('user already registered') ||
@@ -405,7 +405,7 @@ export function mapAuthError(err: unknown, isOnline = true): string {
     lower.includes('token not found') ||
     lower.includes('wrong code')
   ) {
-    return 'That 6-digit code is incorrect. Please check your email and try again.';
+    return 'That verification code is incorrect. Please check your email and try again.';
   }
   if (
     lower.includes('url schemes') ||
@@ -425,7 +425,7 @@ export function mapAuthError(err: unknown, isOnline = true): string {
     return 'Sign-in nonce verification failed. Please try again.';
   }
   if (lower.includes('developer_error')) {
-    return 'Google Sign-In developer configuration error (check Web/iOS client IDs and signing settings).';
+    return 'Google Sign-In configuration mismatch (check Android package SHA-1 / Play App Signing key and Web/iOS client IDs in Google Cloud).';
   }
   if (
     lower.includes('authorizationerror') ||

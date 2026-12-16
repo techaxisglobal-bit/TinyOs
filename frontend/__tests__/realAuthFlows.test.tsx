@@ -279,7 +279,7 @@ describe('Google & Apple Sign-In, Profile Completion, and Settings Account Contr
     await settingsView.unmount();
   });
 
-  it('supports 6-digit OTP verification in VerifyEmail, 2-step ForgotPassword OTP, and AuthProvider events', async () => {
+  it('supports 8-digit OTP verification in VerifyEmail, 2-step ForgotPassword OTP, and AuthProvider events', async () => {
     useAuthStore.setState({
       initialized: true,
       status: 'verify_email',
@@ -298,13 +298,14 @@ describe('Google & Apple Sign-In, Profile Completion, and Settings Account Contr
     );
     expect(verifyScreen.getByTestId('verify-otp-0')).toBeTruthy();
     expect(verifyScreen.getByTestId('verify-otp-5')).toBeTruthy();
+    expect(verifyScreen.getByTestId('verify-otp-7')).toBeTruthy();
 
-    // Paste a full 6-digit OTP into box 0 and assert expired OTP shows friendly error
-    await fireEvent.changeText(verifyScreen.getByTestId('verify-otp-0'), '123456');
+    // Paste a full 8-digit OTP into box 0 and assert expired OTP shows friendly error
+    await fireEvent.changeText(verifyScreen.getByTestId('verify-otp-0'), '12345678');
     await waitFor(() => {
       expect(verifyScreen.getByText(/This verification code has expired/i)).toBeTruthy();
     });
-    expect(verifySpy).toHaveBeenCalledWith('123456');
+    expect(verifySpy).toHaveBeenCalledWith('12345678');
     await verifyScreen.unmount();
     verifySpy.mockRestore();
 
@@ -331,11 +332,11 @@ describe('Google & Apple Sign-In, Profile Completion, and Settings Account Contr
       expect.objectContaining({ redirectTo: 'tinyos://reset-password' })
     );
 
-    await fireEvent.changeText(forgotView.getByTestId('recovery-otp-0'), '654321');
+    await fireEvent.changeText(forgotView.getByTestId('recovery-otp-0'), '87654321');
     await waitFor(() => {
       expect(recOtpSpy).toHaveBeenCalledWith({
         email: 'family@tinyos.app',
-        token: '654321',
+        token: '87654321',
         type: 'recovery',
       });
       expect(router.replace).toHaveBeenCalledWith('/(auth)/reset-password');

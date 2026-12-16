@@ -5,7 +5,11 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
-import { OTP_CODE_LENGTH, OtpCodeInput } from '@/components/auth/OtpCodeInput';
+import {
+  EMAIL_OTP_MAX_LENGTH,
+  EMAIL_OTP_MIN_LENGTH,
+  OtpCodeInput,
+} from '@/components/auth/OtpCodeInput';
 import { FontFamilies, GlassButton, GlassCard, useTheme } from '@/design-system';
 import { useAuth } from '@/hooks/useAuth';
 import { haptics } from '@/lib/haptics';
@@ -46,7 +50,7 @@ const ResendVerificationButton = memo(function ResendVerificationButton({
       if (res.ok) {
         haptics.success();
         setCooldown(60);
-        onStatusNote('A fresh 6-digit verification code was sent to your email.');
+        onStatusNote('A fresh verification code was sent to your email.');
       } else {
         haptics.error();
         onStatusError(res.error ?? 'Could not send a new verification code right now.');
@@ -92,16 +96,16 @@ export default function VerifyEmailScreen() {
 
   const handleVerify = useCallback(
     async (candidateCode: string) => {
-      const cleanCode = candidateCode.replace(/\D/g, '').slice(0, OTP_CODE_LENGTH);
+      const cleanCode = candidateCode.replace(/\D/g, '').slice(0, EMAIL_OTP_MAX_LENGTH);
       if (submittingRef.current || isBusy) return;
       if (!isOnline) {
         haptics.error();
         setStatusError(t('authFlow.offlineAuthNotice'));
         return;
       }
-      if (cleanCode.length !== OTP_CODE_LENGTH) {
+      if (cleanCode.length < EMAIL_OTP_MIN_LENGTH || cleanCode.length > EMAIL_OTP_MAX_LENGTH) {
         haptics.warning();
-        setStatusError('Enter the 6-digit verification code sent to your email.');
+        setStatusError('Enter the 6 to 8-digit verification code sent to your email.');
         return;
       }
 
@@ -142,12 +146,13 @@ export default function VerifyEmailScreen() {
         </View>
 
         <Text style={[styles.body, { color: colors.textPrimary }]}>
-          Enter the 6-digit code sent to your inbox to confirm your email and unlock TinyOs.
+          Enter the 8-digit code sent to your inbox to confirm your email and unlock TinyOs.
         </Text>
 
         <OtpCodeInput
           testIDPrefix="verify-otp"
-          label="6-digit verification code"
+          length={EMAIL_OTP_MAX_LENGTH}
+          label="8-digit verification code"
           value={code}
           onChange={(next) => {
             setCode(next);
@@ -171,7 +176,7 @@ export default function VerifyEmailScreen() {
           testID="verify-submit-btn"
           label="Verify Email Code"
           loading={isBusy}
-          disabled={isBusy || code.replace(/\D/g, '').length < OTP_CODE_LENGTH}
+          disabled={isBusy || code.replace(/\D/g, '').length < EMAIL_OTP_MIN_LENGTH}
           onPress={() => {
             void handleVerify(code);
           }}

@@ -202,7 +202,7 @@ export const authService = {
   async verifyEmailOtp(email: string, token: string) {
     requireSupabase();
     const cleanEmail = email.trim().toLowerCase();
-    const cleanToken = token.replace(/\D/g, '').slice(0, 6);
+    const cleanToken = token.replace(/\D/g, '').slice(0, 8);
     const { data, error } = await supabase.auth.verifyOtp({
       email: cleanEmail,
       token: cleanToken,
@@ -217,7 +217,7 @@ export const authService = {
   async verifyRecoveryOtp(email: string, token: string) {
     requireSupabase();
     const cleanEmail = email.trim().toLowerCase();
-    const cleanToken = token.replace(/\D/g, '').slice(0, 6);
+    const cleanToken = token.replace(/\D/g, '').slice(0, 8);
     const { data, error } = await supabase.auth.verifyOtp({
       email: cleanEmail,
       token: cleanToken,

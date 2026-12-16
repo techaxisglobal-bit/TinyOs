@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
-import { OtpCodeInput } from '@/components/auth/OtpCodeInput';
+import { OTP_CODE_LENGTH, OtpCodeInput } from '@/components/auth/OtpCodeInput';
 import { GlassButton, GlassCard, useTheme } from '@/design-system';
 import { haptics } from '@/lib/haptics';
 import { useAuthStore } from '@/stores/authStore';
@@ -48,6 +48,7 @@ export default function MfaVerifyScreen() {
         </View>
         <OtpCodeInput
           testIDPrefix="mfa-code"
+          length={OTP_CODE_LENGTH}
           label="6-Digit Authenticator Code"
           value={code}
           onChange={(next) => {

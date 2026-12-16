@@ -8,7 +8,11 @@ import { StyleSheet, Text, View } from 'react-native';
 import type { z } from 'zod';
 
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
-import { OTP_CODE_LENGTH, OtpCodeInput } from '@/components/auth/OtpCodeInput';
+import {
+  EMAIL_OTP_MAX_LENGTH,
+  EMAIL_OTP_MIN_LENGTH,
+  OtpCodeInput,
+} from '@/components/auth/OtpCodeInput';
 import {
   FontFamilies,
   GlassButton,
@@ -60,7 +64,7 @@ const ResendRecoveryButton = memo(function ResendRecoveryButton({
       if (res.ok) {
         haptics.success();
         setCooldown(60);
-        onStatusNote('A fresh 6-digit recovery code was sent.');
+        onStatusNote('A fresh recovery code was sent.');
       } else {
         haptics.error();
         onStatusError(res.error ?? 'Could not send another code right now.');
@@ -141,15 +145,15 @@ export default function ForgotPasswordScreen() {
   const handleVerifyOtp = useCallback(
     async (candidate: string) => {
       if (!sentEmail || otpSubmittingRef.current || isBusy) return;
-      const cleanCode = candidate.replace(/\D/g, '').slice(0, OTP_CODE_LENGTH);
+      const cleanCode = candidate.replace(/\D/g, '').slice(0, EMAIL_OTP_MAX_LENGTH);
       if (!isOnline) {
         haptics.error();
         setErrorMsg(t('authFlow.offlineAuthNotice'));
         return;
       }
-      if (cleanCode.length !== OTP_CODE_LENGTH) {
+      if (cleanCode.length < EMAIL_OTP_MIN_LENGTH || cleanCode.length > EMAIL_OTP_MAX_LENGTH) {
         haptics.warning();
-        setErrorMsg('Enter the 6-digit recovery code sent to your email.');
+        setErrorMsg('Enter the 6 to 8-digit recovery code sent to your email.');
         return;
       }
 
@@ -177,18 +181,19 @@ export default function ForgotPasswordScreen() {
 
   if (sentEmail) {
     return (
-      <AuthScaffold title="Enter recovery code" subtitle={`We sent a 6-digit code to ${sentEmail}`}>
+      <AuthScaffold title="Enter recovery code" subtitle={`We sent a verification code to ${sentEmail}`}>
         <GlassCard elevated style={styles.card}>
           <View style={[styles.iconCircle, { backgroundColor: colors.surfaceTintedLavender }]}>
             <KeyRound size={28} color={colors.brandPrimaryText} />
           </View>
           <Text style={[styles.body, { color: colors.textPrimary }]}>
-            Enter the 6-digit recovery code from your inbox to set a new password.
+            Enter the 8-digit recovery code from your inbox to set a new password.
           </Text>
 
           <OtpCodeInput
             testIDPrefix="recovery-otp"
-            label="6-digit recovery code"
+            length={EMAIL_OTP_MAX_LENGTH}
+            label="8-digit recovery code"
             value={otpCode}
             onChange={(next) => {
               setOtpCode(next);
@@ -212,7 +217,7 @@ export default function ForgotPasswordScreen() {
             testID="forgot-verify-otp-btn"
             label="Verify Recovery Code"
             loading={isBusy}
-            disabled={isBusy || otpCode.replace(/\D/g, '').length < OTP_CODE_LENGTH}
+            disabled={isBusy || otpCode.replace(/\D/g, '').length < EMAIL_OTP_MIN_LENGTH}
             onPress={() => {
               void handleVerifyOtp(otpCode);
             }}

@@ -121,11 +121,14 @@ describe('Auth Validation, Invite Normalization & Friendly Error Mapping', () =>
     expect(mapAuthError({ code: 'otp_expired' })).toContain('expired');
     expect(mapAuthError({ code: 'invalid_otp' })).toContain('incorrect');
     expect(mapAuthError({ message: 'Too many OTP attempts exceeded' })).toContain('Too many');
-    expect(mapAuthError({ code: 'email_not_confirmed' })).toContain('6-digit code');
+    expect(mapAuthError({ code: 'email_not_confirmed' })).toContain('verification code');
+    expect(mapAuthError({ code: 'developer_error' })).toContain('Play App Signing');
     expect(mapAuthError({ message: 'Network request failed' })).toContain('internet connection');
 
     expect(otpCodeSchema.safeParse('123456').success).toBe(true);
+    expect(otpCodeSchema.safeParse('12345678').success).toBe(true);
     expect(otpCodeSchema.safeParse('12345').success).toBe(false);
+    expect(otpCodeSchema.safeParse('123456789').success).toBe(false);
     expect(otpCodeSchema.safeParse('12ab56').success).toBe(false);
 
     // Never leaks raw internal database / stack messages

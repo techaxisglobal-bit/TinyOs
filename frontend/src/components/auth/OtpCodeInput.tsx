@@ -12,11 +12,14 @@ import {
 import { FontFamilies, Radii, useTheme } from '@/design-system';
 
 export const OTP_CODE_LENGTH = 6;
+export const EMAIL_OTP_MIN_LENGTH = 6;
+export const EMAIL_OTP_MAX_LENGTH = 8;
 
 export interface OtpCodeInputProps {
   value: string;
   onChange: (nextCode: string) => void;
   onComplete?: (fullCode: string) => void;
+  length?: number;
   label?: string;
   error?: string | null;
   disabled?: boolean;
@@ -24,14 +27,15 @@ export interface OtpCodeInputProps {
 }
 
 /**
- * Module-level 6-box numeric OTP input supporting auto-advance, backspace reverse navigation,
- * multi-digit paste, and iOS/Android one-time-code autofill.
+ * Module-level numeric OTP input supporting auto-advance, backspace reverse navigation,
+ * multi-digit paste, and iOS/Android one-time-code autofill (6 digits for TOTP, 8 digits for email OTP).
  */
 export function OtpCodeInput({
   value,
   onChange,
   onComplete,
-  label = '6-digit verification code',
+  length = OTP_CODE_LENGTH,
+  label = `${length}-digit verification code`,
   error,
   disabled = false,
   testIDPrefix = 'otp-box',
@@ -39,14 +43,16 @@ export function OtpCodeInput({
   const { colors } = useTheme();
   const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
   const boxRefs = useRef<(ComponentRef<typeof TextInput> | null)[]>([]);
+  const boxCount = Math.max(1, length);
+  const isCompact = boxCount > 6;
 
-  const normalized = value.replace(/\D/g, '').slice(0, OTP_CODE_LENGTH);
-  const digits = Array.from({ length: OTP_CODE_LENGTH }, (_, idx) => normalized[idx] ?? '');
+  const normalized = value.replace(/\D/g, '').slice(0, boxCount);
+  const digits = Array.from({ length: boxCount }, (_, idx) => normalized[idx] ?? '');
 
   const focusBox = (index: number) => {
-    const nextSequential = Math.min(OTP_CODE_LENGTH - 1, normalized.length);
+    const nextSequential = Math.min(boxCount - 1, normalized.length);
     const target = index > nextSequential ? nextSequential : index;
-    const clamped = Math.max(0, Math.min(OTP_CODE_LENGTH - 1, target));
+    const clamped = Math.max(0, Math.min(boxCount - 1, target));
     boxRefs.current[clamped]?.focus();
   };
 
@@ -56,35 +62,35 @@ export function OtpCodeInput({
     if (clean.length > 1) {
       // Handle full paste or OS SMS/Email oneTimeCode autofill
       const filled =
-        index === 0 || clean.length >= OTP_CODE_LENGTH
-          ? clean.slice(0, OTP_CODE_LENGTH)
-          : `${normalized.slice(0, index)}${clean}`.slice(0, OTP_CODE_LENGTH);
+        index === 0 || clean.length >= boxCount
+          ? clean.slice(0, boxCount)
+          : `${normalized.slice(0, index)}${clean}`.slice(0, boxCount);
       onChange(filled);
-      const nextFocus = Math.min(OTP_CODE_LENGTH - 1, filled.length);
+      const nextFocus = Math.min(boxCount - 1, filled.length);
       focusBox(nextFocus);
-      if (filled.length === OTP_CODE_LENGTH) {
+      if (filled.length === boxCount) {
         onComplete?.(filled);
       }
       return;
     }
 
     const effectiveIndex = index > normalized.length ? normalized.length : index;
-    const chars = Array.from({ length: OTP_CODE_LENGTH }, (_, i) => normalized[i] ?? '');
+    const chars = Array.from({ length: boxCount }, (_, i) => normalized[i] ?? '');
     if (clean.length === 0) {
       chars[effectiveIndex] = '';
-      const compact = chars.join('').slice(0, OTP_CODE_LENGTH);
+      const compact = chars.join('').slice(0, boxCount);
       onChange(compact);
       return;
     }
 
     chars[effectiveIndex] = clean;
-    const nextCode = chars.join('').slice(0, OTP_CODE_LENGTH);
+    const nextCode = chars.join('').slice(0, boxCount);
     onChange(nextCode);
 
-    if (effectiveIndex < OTP_CODE_LENGTH - 1) {
+    if (effectiveIndex < boxCount - 1) {
       boxRefs.current[effectiveIndex + 1]?.focus();
     }
-    if (nextCode.length === OTP_CODE_LENGTH) {
+    if (nextCode.length === boxCount) {
       onComplete?.(nextCode);
     }
   };
@@ -104,7 +110,7 @@ export function OtpCodeInput({
         <Text style={[styles.label, { color: colors.textSecondary }]}>{label}</Text>
       ) : null}
 
-      <View style={styles.row}>
+      <View style={[styles.row, isCompact && styles.rowCompact]}>
         {digits.map((digit, index) => {
           const isFocused = focusedIndex === index;
           const borderColor = error
@@ -143,12 +149,13 @@ export function OtpCodeInput({
                 }
                 autoCorrect={false}
                 autoCapitalize="none"
-                returnKeyType={index === OTP_CODE_LENGTH - 1 ? 'done' : 'next'}
-                maxLength={OTP_CODE_LENGTH}
+                returnKeyType={index === boxCount - 1 ? 'done' : 'next'}
+                maxLength={boxCount}
                 selectTextOnFocus
-                accessibilityLabel={`Digit ${index + 1} of ${OTP_CODE_LENGTH}`}
+                accessibilityLabel={`Digit ${index + 1} of ${boxCount}`}
                 style={[
                   styles.box,
+                  isCompact && styles.boxCompact,
                   {
                     backgroundColor: colors.inputBg,
                     color: colors.textPrimary,
@@ -186,6 +193,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
+  rowCompact: {
+    gap: 5,
+  },
   boxPress: {
     flex: 1,
   },
@@ -195,6 +205,13 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontFamily: FontFamilies.bold,
     fontSize: 22,
+    paddingHorizontal: 0,
+    includeFontPadding: false,
+  },
+  boxCompact: {
+    height: 48,
+    borderRadius: 12,
+    fontSize: 18,
   },
   error: {
     fontFamily: FontFamilies.semibold,

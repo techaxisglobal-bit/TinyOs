@@ -1431,12 +1431,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const offline = offlineAuthError();
     if (offline) return { ok: false, error: offline };
     const cleanEmail = (explicitEmail ?? get().pendingVerificationEmail ?? '').trim().toLowerCase();
-    const cleanCode = code.replace(/\D/g, '').slice(0, 6);
+    const cleanCode = code.replace(/\D/g, '').slice(0, 8);
     if (!cleanEmail) {
       return { ok: false, error: 'Missing email address for verification.' };
     }
-    if (cleanCode.length !== 6) {
-      return { ok: false, error: 'Enter the 6-digit verification code sent to your email.' };
+    if (cleanCode.length < 6 || cleanCode.length > 8) {
+      return { ok: false, error: 'Enter the 6 to 8-digit verification code sent to your email.' };
     }
 
     set({ loading: true });
@@ -1654,9 +1654,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const offline = offlineAuthError();
     if (offline) return { ok: false, error: offline };
     const cleanEmail = email.trim().toLowerCase();
-    const cleanCode = code.replace(/\D/g, '').slice(0, 6);
-    if (cleanCode.length !== 6) {
-      return { ok: false, error: 'Enter the 6-digit recovery code from your email.' };
+    const cleanCode = code.replace(/\D/g, '').slice(0, 8);
+    if (cleanCode.length < 6 || cleanCode.length > 8) {
+      return { ok: false, error: 'Enter the 6 to 8-digit recovery code from your email.' };
     }
     set({ loading: true, lastRawAuthError: null });
     try {

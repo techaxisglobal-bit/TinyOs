@@ -353,8 +353,14 @@ export function mapAuthError(err: unknown, isOnline = true): string {
   if (lower.includes('user not found') || lower.includes('user_not_found')) {
     return 'No TinyOs account was found for that email address.';
   }
-  if (lower.includes('weak_password') || lower.includes('weak password')) {
-    return 'Please choose a stronger password (at least 8 characters with letters and numbers).';
+  if (
+    lower.includes('weak_password') ||
+    lower.includes('weak password') ||
+    lower.includes('easy to guess') ||
+    lower.includes('pwned') ||
+    lower.includes('leaked')
+  ) {
+    return 'Please choose a stronger password that has not appeared in known breaches (at least 8 characters with letters and numbers).';
   }
   if (
     lower.includes('too many otp') ||
@@ -391,11 +397,34 @@ export function mapAuthError(err: unknown, isOnline = true): string {
     lower.includes('otp_expired') ||
     lower.includes('token has expired') ||
     lower.includes('verification code has expired') ||
+    lower.includes('link is invalid') ||
+    lower.includes('has expired') ||
     (lower.includes('otp') && lower.includes('expired'))
   ) {
     return 'This verification code has expired. Request a fresh code to continue.';
   }
-  if (lower.includes('session expired') || lower.includes('refresh_token_not_found')) {
+  if (
+    lower.includes('authsessionmissingerror') ||
+    lower.includes('auth session missing') ||
+    lower.includes('session missing') ||
+    lower.includes('session_not_found') ||
+    lower.includes('session not found')
+  ) {
+    return 'Your reset or verification session is missing or expired. Request a new code and try again.';
+  }
+  if (
+    lower.includes('reauthentication_needed') ||
+    lower.includes('reauthentication')
+  ) {
+    return 'Please verify a fresh recovery code before setting a new password.';
+  }
+  if (
+    lower.includes('session expired') ||
+    lower.includes('refresh_token_not_found') ||
+    lower.includes('bad_jwt') ||
+    lower.includes('invalid jwt') ||
+    lower.includes('sub claim')
+  ) {
     return 'Your session has expired. Please sign in again.';
   }
   if (
@@ -453,7 +482,12 @@ export function mapAuthError(err: unknown, isOnline = true): string {
   if (lower.includes('not configured') || lower.includes('google_web_client_id')) {
     return 'Sign-in configuration is incomplete for this build. Check your environment settings.';
   }
-  if (lower.includes('same password') || lower.includes('same_password')) {
+  if (
+    lower.includes('same password') ||
+    lower.includes('same_password') ||
+    lower.includes('different from the old password') ||
+    lower.includes('password should be different')
+  ) {
     return 'Please choose a new password that is different from your current password.';
   }
   if (lower.includes('child confirmation') || lower.includes('child name')) {

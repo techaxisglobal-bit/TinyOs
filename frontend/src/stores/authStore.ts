@@ -231,6 +231,7 @@ interface AuthState {
   signOutReason: SignOutReason;
   debugAuthEnabled: boolean;
   lastRawAuthError: RawAuthErrorRecord | null;
+  authDeepLinkError: string | null;
   pendingDeepLink: string | null;
   pendingVerificationEmail: string | null;
   pendingRecoveryEmail: string | null;
@@ -258,6 +259,10 @@ interface AuthState {
 
   bootstrapSession: () => Promise<void>;
   retryProfileLoad: () => Promise<void>;
+  hydrateAuthDeepLink: (
+    url: string,
+    fallbackType?: 'recovery' | 'email' | 'magiclink'
+  ) => Promise<{ ok: boolean; handled: boolean; error?: string; type?: string }>;
   setSession: (session: Session | null) => void;
   setPendingDeepLink: (link: string | null) => void;
   consumePendingDeepLink: () => string | null;
@@ -390,6 +395,11 @@ const savedAutoLock = Number(appStorage.getString(STORAGE_AUTO_LOCK_KEY) ?? '5')
 const initialAutoLock = Number.isFinite(savedAutoLock) && savedAutoLock >= 0 ? savedAutoLock : 5;
 
 let activeBootstrapPromise: Promise<void> | null = null;
+const processedDeepLinkPromises = new Map<
+  string,
+  Promise<{ ok: boolean; handled: boolean; error?: string; type?: string }>
+>();
+let activeDeepLinkPromise: Promise<unknown> | null = null;
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   session: null,
@@ -403,6 +413,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   signOutReason: null,
   debugAuthEnabled: initialDebugAuth,
   lastRawAuthError: null,
+  authDeepLinkError: null,
   pendingDeepLink: null,
   pendingVerificationEmail: null,
   pendingRecoveryEmail: null,
@@ -741,6 +752,46 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return;
     }
     set({ session });
+  },
+
+  hydrateAuthDeepLink: async (url, fallbackType = 'email') => {
+    const cacheKey = `${fallbackType}|${url.trim()}`;
+    const existing = processedDeepLinkPromises.get(cacheKey);
+    if (existing) {
+      return existing;
+    }
+
+    let task: Promise<{ ok: boolean; handled: boolean; error?: string; type?: string }> | null = null;
+    task = (async () => {
+      set({ authDeepLinkError: null, lastRawAuthError: null });
+      try {
+        const res = await authService.establishSessionFromDeepLink(url, fallbackType);
+        if (res.handled && res.session) {
+          set({ session: res.session, authDeepLinkError: null });
+        }
+        return {
+          ok: true,
+          handled: res.handled,
+          type: 'type' in res ? res.type : undefined,
+        };
+      } catch (err) {
+        processedDeepLinkPromises.delete(cacheKey);
+        const mapped = mapAuthError(err);
+        set({
+          lastRawAuthError: buildRawAuthError('hydrateAuthDeepLink', err),
+          authDeepLinkError: mapped,
+        });
+        return { ok: false, handled: true, error: mapped };
+      } finally {
+        if (activeDeepLinkPromise === task) {
+          activeDeepLinkPromise = null;
+        }
+      }
+    })();
+
+    processedDeepLinkPromises.set(cacheKey, task);
+    activeDeepLinkPromise = task;
+    return task;
   },
 
   setPendingDeepLink: (link) => set({ pendingDeepLink: link }),
@@ -1658,7 +1709,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (cleanCode.length < 6 || cleanCode.length > 8) {
       return { ok: false, error: 'Enter the 6 to 8-digit recovery code from your email.' };
     }
-    set({ loading: true, lastRawAuthError: null });
+    set({ loading: true, lastRawAuthError: null, authDeepLinkError: null });
     try {
       const { session } = await authService.verifyRecoveryOtp(cleanEmail, cleanCode);
       set({ session: session ?? null, pendingRecoveryEmail: cleanEmail });
@@ -1674,11 +1725,28 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   updatePassword: async (newPassword) => {
     const offline = offlineAuthError();
     if (offline) return { ok: false, error: offline };
-    set({ loading: true, lastRawAuthError: null });
+    set({ loading: true, lastRawAuthError: null, authDeepLinkError: null });
     try {
+      if (activeDeepLinkPromise) {
+        await activeDeepLinkPromise.catch(() => {});
+      }
       await authService.updatePassword(newPassword);
-      await authService.signOut().catch(() => {});
-      set({ session: null, pendingRecoveryEmail: null });
+      set({ isSigningOut: true });
+      try {
+        await authService.signOut().catch(() => {});
+      } finally {
+        useAppStore.getState().resetSessionData();
+        set({
+          isSigningOut: false,
+          session: null,
+          status: 'unauthenticated',
+          pendingRecoveryEmail: null,
+          pendingUser: null,
+          memberships: [],
+          activeMembership: null,
+          profileError: null,
+        });
+      }
       return { ok: true };
     } catch (err) {
       set({ lastRawAuthError: buildRawAuthError('updatePassword', err) });
@@ -1946,7 +2014,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   setDebugAuthEnabled: (enabled) => set({ debugAuthEnabled: enabled }),
 
-  clearLastRawAuthError: () => set({ lastRawAuthError: null }),
+  clearLastRawAuthError: () => set({ lastRawAuthError: null, authDeepLinkError: null }),
 
   resetRateLimitForTest: () => set({ failedAttempts: 0, lockoutUntil: null }),
 }));

@@ -254,6 +254,7 @@ export function AuthRouteAndLinkGuard() {
   const secondSegment = (segments as string[])[1] ?? '';
 
   const lastRedirectKeyRef = useRef<string | null>(null);
+  const lastHandledIncomingUrlRef = useRef<string | null>(null);
   const redirectTimestampsRef = useRef<number[]>([]);
   const [loopHalted, setLoopHalted] = useState(false);
 
@@ -278,19 +279,53 @@ export function AuthRouteAndLinkGuard() {
   }, [setPendingDeepLink]);
 
   useEffect(() => {
+    if (!incomingUrl || lastHandledIncomingUrlRef.current === incomingUrl) {
+      return;
+    }
     const parsed = parseTinyOsUrl(incomingUrl);
     if (!parsed) return;
+    lastHandledIncomingUrlRef.current = incomingUrl;
 
     if (parsed.kind === 'join') {
       router.replace({ pathname: '/(auth)/invite', params: { code: parsed.code } });
       return;
     }
     if (parsed.kind === 'reset-password') {
+      if (parsed.authParams) {
+        void useAuthStore.getState().hydrateAuthDeepLink(incomingUrl, 'recovery');
+      }
       router.replace('/(auth)/reset-password');
       return;
     }
     if (parsed.kind === 'verify-email') {
+      if (parsed.authParams) {
+        void useAuthStore
+          .getState()
+          .hydrateAuthDeepLink(incomingUrl, 'email')
+          .then((res) => {
+            if (res.ok && res.handled) {
+              void useAuthStore.getState().checkAndAdvanceVerification();
+            }
+          });
+      }
       router.replace('/(auth)/verify-email');
+      return;
+    }
+    if (parsed.kind === 'auth-callback') {
+      if (parsed.authParams) {
+        const fallbackType = parsed.authParams.type === 'recovery' ? 'recovery' : 'email';
+        void useAuthStore
+          .getState()
+          .hydrateAuthDeepLink(incomingUrl, fallbackType)
+          .then((res) => {
+            if (!res.ok || !res.handled) return;
+            if (res.type === 'recovery') {
+              router.replace('/(auth)/reset-password');
+            } else {
+              void useAuthStore.getState().bootstrapSession();
+            }
+          });
+      }
       return;
     }
     if (parsed.kind === 'protected-route') {

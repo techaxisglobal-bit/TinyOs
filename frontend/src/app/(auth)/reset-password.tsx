@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 import type { z } from 'zod';
 
+import { AuthDebugPanel, RawAuthErrorDetailsBox } from '@/components/auth/AuthDebugPanel';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { PasswordStrengthMeter } from '@/components/auth/PasswordStrengthMeter';
 import { FontFamilies, GlassButton, GlassCard, GlassInput, type GlassInputHandle, useTheme } from '@/design-system';
@@ -14,6 +15,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { resetPasswordSchema } from '@/lib/auth/validation';
 import { haptics } from '@/lib/haptics';
 import { useAppStore } from '@/stores/appStore';
+import { useAuthStore } from '@/stores/authStore';
 
 type ResetForm = z.infer<typeof resetPasswordSchema>;
 
@@ -22,12 +24,14 @@ export default function ResetPasswordScreen() {
   const { colors } = useTheme();
   const { updatePassword, loading: authLoading } = useAuth();
   const isOnline = useAppStore((s) => s.isOnline);
+  const authDeepLinkError = useAuthStore((s) => s.authDeepLinkError);
   const [done, setDone] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const passwordRef = useRef<GlassInputHandle>(null);
   const confirmPasswordRef = useRef<GlassInputHandle>(null);
   const isBusy = loading || authLoading;
+  const displayError = errMsg ?? authDeepLinkError;
 
   const {
     control,
@@ -130,10 +134,12 @@ export default function ResetPasswordScreen() {
                 void handleSubmit(onSubmit)();
               }}
               placeholder="Re-enter your password"
-              error={errors.confirmPassword?.message ?? errMsg ?? undefined}
+              error={errors.confirmPassword?.message ?? displayError ?? undefined}
             />
           )}
         />
+
+        {displayError ? <RawAuthErrorDetailsBox /> : null}
 
         <GlassButton
           testID="reset-submit-btn"
@@ -142,7 +148,19 @@ export default function ResetPasswordScreen() {
           disabled={isBusy || !isOnline}
           onPress={handleSubmit(onSubmit)}
         />
+
+        {displayError ? (
+          <GlassButton
+            testID="reset-request-new-btn"
+            label="Request New Reset Code"
+            variant="ghost"
+            disabled={isBusy}
+            onPress={() => router.replace('/(auth)/forgot-password')}
+          />
+        ) : null}
       </GlassCard>
+
+      <AuthDebugPanel />
     </AuthScaffold>
   );
 }

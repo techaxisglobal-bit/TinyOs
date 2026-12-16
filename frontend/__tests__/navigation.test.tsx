@@ -45,6 +45,37 @@ describe('Expo Router Navigation, Deep Links & Safe Back Behavior', () => {
     expect(parseTinyOsUrl('tinyos://stripe-redirect')).toBeNull();
 
     expect(parseTinyOsUrl('tinyos://join/sb7k2p')).toEqual({ kind: 'join', code: 'SB7K2P' });
+    expect(
+      parseTinyOsUrl('tinyos://reset-password#access_token=tok123&refresh_token=ref456&type=recovery')
+    ).toEqual({
+      kind: 'reset-password',
+      tokenHash: 'tok123',
+      authParams: {
+        accessToken: 'tok123',
+        refreshToken: 'ref456',
+        code: undefined,
+        tokenHash: undefined,
+        type: 'recovery',
+        error: undefined,
+        errorCode: undefined,
+        errorDescription: undefined,
+      },
+    });
+    expect(parseTinyOsUrl('tinyos://reset-password?code=pkce-reset-code')).toEqual({
+      kind: 'reset-password',
+      authParams: {
+        accessToken: undefined,
+        refreshToken: undefined,
+        code: 'pkce-reset-code',
+        tokenHash: undefined,
+        type: undefined,
+        error: undefined,
+        errorCode: undefined,
+        errorDescription: undefined,
+      },
+    });
+    expect(canonicalizeRoute('/reset-password#access_token=tok123')).toBe('/(auth)/reset-password');
+    expect(canonicalizeRoute('/verify-email?code=abc')).toBe('/(auth)/verify-email');
     expect(parseTinyOsUrl('tinyos://calendar')).toEqual({
       kind: 'protected-route',
       route: '/calendar',

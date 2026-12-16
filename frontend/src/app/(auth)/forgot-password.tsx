@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 import type { z } from 'zod';
 
+import { RawAuthErrorDetailsBox } from '@/components/auth/AuthDebugPanel';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import {
   EMAIL_OTP_MAX_LENGTH,
@@ -213,6 +214,8 @@ export default function ForgotPasswordScreen() {
             </Text>
           ) : null}
 
+          {errorMsg ? <RawAuthErrorDetailsBox /> : null}
+
           <GlassButton
             testID="forgot-verify-otp-btn"
             label="Verify Recovery Code"
@@ -287,6 +290,8 @@ export default function ForgotPasswordScreen() {
           icon={<Mail size={16} color={colors.textOnViolet} />}
           onPress={handleSubmit(onSubmitEmail)}
         />
+
+        {errorMsg ? <RawAuthErrorDetailsBox /> : null}
       </GlassCard>
     </AuthScaffold>
   );

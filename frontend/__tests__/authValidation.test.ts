@@ -123,6 +123,13 @@ describe('Auth Validation, Invite Normalization & Friendly Error Mapping', () =>
     expect(mapAuthError({ message: 'Too many OTP attempts exceeded' })).toContain('Too many');
     expect(mapAuthError({ code: 'email_not_confirmed' })).toContain('verification code');
     expect(mapAuthError({ code: 'developer_error' })).toContain('Play App Signing');
+    expect(
+      mapAuthError({ name: 'AuthSessionMissingError', message: 'Auth session missing!' })
+    ).toContain('session is missing or expired');
+    expect(mapAuthError({ code: 'reauthentication_needed' })).toContain('fresh recovery code');
+    expect(
+      mapAuthError({ message: 'New password should be different from the old password.' })
+    ).toContain('different from your current password');
     expect(mapAuthError({ message: 'Network request failed' })).toContain('internet connection');
 
     expect(otpCodeSchema.safeParse('123456').success).toBe(true);

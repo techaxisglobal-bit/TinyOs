@@ -4,6 +4,7 @@ import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { RawAuthErrorDetailsBox } from '@/components/auth/AuthDebugPanel';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import {
   EMAIL_OTP_MAX_LENGTH,
@@ -171,6 +172,8 @@ export default function VerifyEmailScreen() {
             {statusNote}
           </Text>
         ) : null}
+
+        {statusError ? <RawAuthErrorDetailsBox /> : null}
 
         <GlassButton
           testID="verify-submit-btn"

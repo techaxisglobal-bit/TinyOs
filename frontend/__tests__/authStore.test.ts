@@ -577,5 +577,42 @@ describe('Real Auth Store: Email, Roles, Lockout, Cold-Start, Invites, Password 
     expect(updSpy).toHaveBeenCalledWith({ password: 'NewStrongPass1!' });
     expect(signOutSpy).toHaveBeenCalled();
     expect(useAuthStore.getState().session).toBeNull();
+
+    // Deep-link recovery URL establishes Supabase session from hash tokens and PKCE codes
+    const setSessionSpy = jest.spyOn(supabase.auth, 'setSession').mockResolvedValueOnce({
+      data: { user: confirmedUser as never, session: { access_token: 'dl-hash-sess' } as never },
+      error: null,
+    });
+    const dlHash = await useAuthStore
+      .getState()
+      .hydrateAuthDeepLink(
+        'tinyos://reset-password#access_token=acc-1&refresh_token=ref-1&type=recovery',
+        'recovery'
+      );
+    expect(dlHash).toEqual({ ok: true, handled: true, type: 'recovery' });
+    expect(setSessionSpy).toHaveBeenCalledWith({
+      access_token: 'acc-1',
+      refresh_token: 'ref-1',
+    });
+    expect(useAuthStore.getState().session?.access_token).toBe('dl-hash-sess');
+
+    const exchangeSpy = jest.spyOn(supabase.auth, 'exchangeCodeForSession').mockResolvedValueOnce({
+      data: { user: confirmedUser as never, session: { access_token: 'dl-pkce-sess' } as never },
+      error: null,
+    });
+    const dlPkce = await useAuthStore
+      .getState()
+      .hydrateAuthDeepLink('tinyos://reset-password?code=pkce-xyz', 'recovery');
+    expect(dlPkce).toEqual({ ok: true, handled: true, type: 'recovery' });
+    expect(exchangeSpy).toHaveBeenCalledWith('pkce-xyz');
+
+    const dlExpired = await useAuthStore
+      .getState()
+      .hydrateAuthDeepLink(
+        'tinyos://reset-password#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired',
+        'recovery'
+      );
+    expect(dlExpired.ok).toBe(false);
+    expect(useAuthStore.getState().authDeepLinkError).toContain('expired');
   });
 });

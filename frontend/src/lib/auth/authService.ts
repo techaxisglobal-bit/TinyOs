@@ -11,6 +11,7 @@ import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
 
+import { extractSupabaseAuthParams } from '@/lib/auth/deepLinks';
 import { formatRawRole, normalizeRole } from '@/lib/auth/roles';
 import {
   APPLE_AUTH_CODE_KEY,
@@ -410,6 +411,75 @@ export const authService = {
     requireSupabase();
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     if (error) throw error;
+  },
+
+  async establishSessionFromDeepLink(
+    rawUrl: string,
+    defaultOtpType: 'recovery' | 'email' | 'magiclink' = 'email'
+  ) {
+    requireSupabase();
+    const authParams = extractSupabaseAuthParams(rawUrl);
+    if (!authParams) {
+      return { handled: false as const, session: null, user: null };
+    }
+
+    if (authParams.error || authParams.errorCode || authParams.errorDescription) {
+      const desc = (authParams.errorDescription || authParams.error || 'Auth link is invalid or expired.').replace(/\+/g, ' ');
+      const err = new Error(desc) as Error & { code?: string };
+      err.name = 'DeepLinkAuthError';
+      err.code = authParams.errorCode || authParams.error;
+      throw err;
+    }
+
+    if (authParams.accessToken && authParams.refreshToken) {
+      const { data, error } = await supabase.auth.setSession({
+        access_token: authParams.accessToken,
+        refresh_token: authParams.refreshToken,
+      });
+      if (error) throw error;
+      return {
+        handled: true as const,
+        type: authParams.type ?? defaultOtpType,
+        session: data.session ?? null,
+        user: data.user ?? null,
+      };
+    }
+
+    if (authParams.code) {
+      const { data, error } = await supabase.auth.exchangeCodeForSession(authParams.code);
+      if (error) throw error;
+      return {
+        handled: true as const,
+        type: authParams.type ?? defaultOtpType,
+        session: data.session ?? null,
+        user: data.user ?? null,
+      };
+    }
+
+    if (authParams.tokenHash) {
+      const otpTypeRaw = (authParams.type || defaultOtpType).toLowerCase();
+      const otpType =
+        otpTypeRaw === 'recovery'
+          ? 'recovery'
+          : otpTypeRaw === 'magiclink'
+            ? 'magiclink'
+            : otpTypeRaw === 'email_change'
+              ? 'email_change'
+              : 'email';
+      const { data, error } = await supabase.auth.verifyOtp({
+        token_hash: authParams.tokenHash,
+        type: otpType,
+      });
+      if (error) throw error;
+      return {
+        handled: true as const,
+        type: otpType,
+        session: data.session ?? null,
+        user: data.user ?? null,
+      };
+    }
+
+    return { handled: false as const, session: null, user: null };
   },
 
   async changePassword(currentPassword: string, newPassword: string) {

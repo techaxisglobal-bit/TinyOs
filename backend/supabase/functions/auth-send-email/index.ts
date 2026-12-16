@@ -107,57 +107,63 @@ function buildEmailContent(payload: AuthHookPayload): {
 
   const copyByAction: Record<
     string,
-    { subject: string; headline: string; body: string; ctaLabel: string }
+    { subject: string; otpSubjectLabel: string; headline: string; body: string; ctaLabel: string }
   > = {
     signup: {
       subject: 'Confirm your TinyOs email',
-      headline: 'Verify your TinyOs account',
-      body: 'Tap the button below to confirm your email address and finish setting up your TinyOs account.',
-      ctaLabel: 'Confirm Email Address',
+      otpSubjectLabel: 'verification code',
+      headline: 'Verify your TinyOs email',
+      body: 'Enter this code in TinyOs to confirm your email address:',
+      ctaLabel: 'Confirm email address',
     },
     recovery: {
       subject: 'Reset your TinyOs password',
-      headline: 'Reset your password',
-      body: 'We received a request to reset your TinyOs password. This link expires automatically for your security.',
-      ctaLabel: 'Choose New Password',
+      otpSubjectLabel: 'password reset code',
+      headline: 'Reset your TinyOs password',
+      body: 'Enter this code in TinyOs to set a new password:',
+      ctaLabel: 'Choose a new password',
     },
     magiclink: {
       subject: 'Your TinyOs sign-in link',
+      otpSubjectLabel: 'sign-in code',
       headline: 'Sign in to TinyOs',
-      body: 'Use the one-tap button below to sign in securely to TinyOs.',
-      ctaLabel: 'Sign In to TinyOs',
+      body: 'Enter this code in TinyOs to sign in:',
+      ctaLabel: 'Sign in to TinyOs',
     },
     email_change: {
       subject: 'Confirm your new TinyOs email',
-      headline: 'Confirm email change',
-      body: 'Tap below to confirm your updated email address for TinyOs.',
-      ctaLabel: 'Confirm New Email',
+      otpSubjectLabel: 'email change code',
+      headline: 'Confirm your new TinyOs email',
+      body: 'Enter this code in TinyOs to confirm your updated email address:',
+      ctaLabel: 'Confirm new email',
+    },
+    reauthentication: {
+      subject: 'Confirm your TinyOs action',
+      otpSubjectLabel: 'security code',
+      headline: 'Verify your identity in TinyOs',
+      body: 'Enter this one-time security code in TinyOs to continue:',
+      ctaLabel: 'Continue in TinyOs',
     },
   };
 
   const copy = copyByAction[actionType] ?? copyByAction.signup;
+  const subject = otpToken ? `${otpToken} is your TinyOs ${copy.otpSubjectLabel}` : copy.subject;
   const safeGreeting = escapeHtml(greeting);
   const safeBody = escapeHtml(copy.body);
   const safeHref = escapeHtml(verifyUrl);
   const safeOtp = escapeHtml(otpToken);
-  const text = `${greeting}\n\n${copy.body}\n\n${verifyUrl}${otpToken ? `\n\nVerification code: ${otpToken}` : ''}\n\nIf you did not request this email, you can safely ignore it.`;
+  const text = `${greeting}\n\n${copy.body}${otpToken ? `\n\n${otpToken}` : ''}\n\nOr open on this device:\n${verifyUrl}\n\nIf you did not request this email, you can safely ignore it.`;
   const html = `
-    <div style="background:#F8F6FC;padding:32px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#292747;">
-      <div style="max-width:520px;margin:0 auto;background:#FFFFFF;border-radius:20px;padding:28px;border:1px solid #C9C0F0;">
-        <div style="font-size:20px;font-weight:800;color:#292747;margin-bottom:8px;">TinyOs</div>
-        <h2 style="margin:0 0 12px;font-size:22px;color:#292747;">${escapeHtml(copy.headline)}</h2>
-        <p style="margin:0 0 16px;font-size:15px;line-height:1.55;color:#292747;">${safeGreeting}</p>
-        <p style="margin:0 0 24px;font-size:15px;line-height:1.55;color:#292747;">${safeBody}</p>
-        <a href="${safeHref}" style="display:inline-block;background:#9588D9;color:#FFFFFF;text-decoration:none;font-weight:700;padding:14px 24px;border-radius:999px;">
-          ${escapeHtml(copy.ctaLabel)}
-        </a>
-        ${otpToken ? `<p style="margin:20px 0 0;font-size:13px;color:#625E84;">One-time code: <strong style="color:#292747;">${safeOtp}</strong></p>` : ''}
-        <p style="margin:24px 0 0;font-size:12px;color:#625E84;">If you did not request this email, you can safely ignore it.</p>
-      </div>
+    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1f1d36;background:#ffffff;padding:16px 0;max-width:520px;line-height:1.55;">
+      <p style="margin:0 0 12px;font-size:15px;">${safeGreeting}</p>
+      <p style="margin:0 0 16px;font-size:15px;">${safeBody}</p>
+      ${otpToken ? `<p style="margin:0 0 20px;font-size:28px;font-weight:700;letter-spacing:4px;color:#1f1d36;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${safeOtp}</p>` : ''}
+      <p style="margin:0 0 20px;font-size:14px;">Or open directly on your phone: <a href="${safeHref}" style="color:#4b3f99;font-weight:600;">${escapeHtml(copy.ctaLabel)}</a></p>
+      <p style="margin:24px 0 0;font-size:12px;color:#5b5778;">If you did not request this, you can safely ignore this message.</p>
     </div>
   `.trim();
 
-  return { subject: copy.subject, text, html };
+  return { subject, text, html };
 }
 
 Deno.serve(async (req) => {
@@ -193,6 +199,7 @@ Deno.serve(async (req) => {
       subject,
       text,
       html,
+      importance: 'high',
     });
 
     if (!result.sent) {

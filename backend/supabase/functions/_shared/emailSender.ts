@@ -3,6 +3,8 @@ export interface SendEmailPayload {
   subject: string;
   text: string;
   html?: string;
+  importance?: 'low' | 'normal' | 'high';
+  replyTo?: string;
 }
 
 export interface SendEmailResult {
@@ -77,6 +79,7 @@ async function sendViaMicrosoftGraph(payload: SendEmailPayload): Promise<SendEma
     body: JSON.stringify({
       message: {
         subject: payload.subject,
+        importance: payload.importance ?? 'normal',
         body: {
           contentType: 'HTML',
           content: htmlBody,
@@ -85,6 +88,13 @@ async function sendViaMicrosoftGraph(payload: SendEmailPayload): Promise<SendEma
           {
             emailAddress: {
               address: payload.to,
+            },
+          },
+        ],
+        replyTo: [
+          {
+            emailAddress: {
+              address: payload.replyTo?.trim() || sender,
             },
           },
         ],

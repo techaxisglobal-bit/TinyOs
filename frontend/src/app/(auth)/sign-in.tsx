@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { z } from 'zod';
 
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { AuthDebugPanel, RawAuthErrorDetailsBox } from '@/components/auth/AuthDebugPanel';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { SocialAuthButtons } from '@/components/auth/SocialAuthButtons';
@@ -13,8 +14,6 @@ import {
   FontFamilies,
   GlassButton,
   GlassCard,
-  GlassInput,
-  type GlassInputHandle,
   useTheme,
 } from '@/design-system';
 import { useAuth } from '@/hooks/useAuth';
@@ -34,8 +33,8 @@ export default function SignInScreen() {
   const [submitting, setSubmitting] = useState(false);
   const isBusy = submitting || authLoading;
 
-  const emailRef = useRef<GlassInputHandle>(null);
-  const passwordRef = useRef<GlassInputHandle>(null);
+  const emailRef = useRef<FormInputHandle>(null);
+  const passwordRef = useRef<FormInputHandle>(null);
 
   const {
     control,
@@ -70,8 +69,9 @@ export default function SignInScreen() {
           control={control}
           name="email"
           render={({ field: { onChange, value } }) => (
-            <GlassInput
+            <FormInput
               ref={emailRef}
+              preset="email"
               name="signin-email"
               testID="signin-email-input"
               label={t('auth.emailLabel')}
@@ -80,14 +80,7 @@ export default function SignInScreen() {
                 setFormError(null);
                 onChange(next);
               }}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="email"
-              textContentType="emailAddress"
-              returnKeyType="next"
-              blurOnSubmit={false}
-              onSubmitEditing={() => passwordRef.current?.focus()}
+              nextFieldRef={passwordRef}
               placeholder="you@example.com"
               error={errors.email?.message}
             />
@@ -98,8 +91,9 @@ export default function SignInScreen() {
           control={control}
           name="password"
           render={({ field: { onChange, value } }) => (
-            <GlassInput
+            <FormInput
               ref={passwordRef}
+              preset="currentPassword"
               name="signin-password"
               testID="signin-password-input"
               label={t('auth.passwordLabel')}
@@ -108,12 +102,6 @@ export default function SignInScreen() {
                 setFormError(null);
                 onChange(next);
               }}
-              secureTextEntry
-              showPasswordToggle
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="password"
-              textContentType="password"
               returnKeyType="done"
               onSubmitEditing={() => {
                 void handleSubmit(onSubmit)();

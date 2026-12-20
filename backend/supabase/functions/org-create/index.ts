@@ -66,6 +66,17 @@ Deno.serve(async (req) => {
 
     const displayName = fullName || user.email?.split('@')[0] || 'Center Admin';
 
+    await admin.from('centers').upsert(
+      {
+        id: org.id,
+        name: org.name,
+        slug: org.slug,
+        country,
+        timezone,
+      },
+      { onConflict: 'id' }
+    );
+
     await admin.from('users').upsert({
       id: user.id,
       organization_id: org.id,
@@ -73,6 +84,27 @@ Deno.serve(async (req) => {
       full_name: displayName,
       locale: body.locale === 'es' ? 'es' : 'en',
     });
+
+    await admin.from('profiles').upsert({
+      id: user.id,
+      organization_id: org.id,
+      center_id: org.id,
+      name: displayName,
+      full_name: displayName,
+      email: user.email ?? '',
+      locale: body.locale === 'es' ? 'es' : 'en',
+      role: 'center_admin',
+      onboarding_completed: true,
+    });
+
+    await admin.from('center_members').upsert(
+      {
+        user_id: user.id,
+        center_id: org.id,
+        role: 'center_admin',
+      },
+      { onConflict: 'user_id,center_id' }
+    );
 
     await admin.from('roles').upsert(
       {
@@ -92,6 +124,7 @@ Deno.serve(async (req) => {
         .from('classrooms')
         .insert({
           organization_id: org.id,
+          center_id: org.id,
           site_id: site.id,
           name: firstClassroom.name.trim(),
           age_group: firstClassroom.ageGroup ?? 'toddler',

@@ -142,27 +142,169 @@ export function getAccessibleClassrooms(user: AppUser | null, classrooms: Classr
   return [];
 }
 
+export type ChildAccessDecisionReason =
+  | 'allowed'
+  | 'unauthenticated'
+  | 'unknown_role'
+  | 'child_missing'
+  | 'missing_user_center_id'
+  | 'missing_child_center_id'
+  | 'center_mismatch'
+  | 'not_assigned_classroom'
+  | 'not_linked_guardian';
+
+export interface ChildAccessDecision {
+  allowed: boolean;
+  reason: ChildAccessDecisionReason;
+  normalizedRole: UserRole | null;
+  userCenterId: string | null;
+  childCenterId: string | null;
+}
+
+function normalizeCenterId(value: string | null | undefined): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Evaluates child access permission with explicit denial reasons and single role normalization.
+ * Strictly enforces tenant isolation:
+ *  - center_admin / director: any child whose center/org matches the admin's non-empty centerId
+ *  - teacher: only children in their assigned classrooms within their center
+ *  - parent: only their own linked children within their center
+ */
+export function evaluateChildAccess(
+  user: (Pick<AppUser, 'id' | 'organizationId' | 'assignedClassroomIds' | 'childIds'> & {
+    role: UserRole | string;
+    centerId?: string | null;
+  }) | null | undefined,
+  child: (Pick<Child, 'id' | 'organizationId' | 'classroomId' | 'guardianIds'> & {
+    centerId?: string | null;
+  }) | null | undefined
+): ChildAccessDecision {
+  if (!user) {
+    return {
+      allowed: false,
+      reason: 'unauthenticated',
+      normalizedRole: null,
+      userCenterId: null,
+      childCenterId: normalizeCenterId(child?.centerId ?? child?.organizationId),
+    };
+  }
+
+  const normalizedRole = normalizeRole(user.role);
+  const userCenterId = normalizeCenterId(user.centerId ?? user.organizationId);
+  const childCenterId = normalizeCenterId(child?.centerId ?? child?.organizationId);
+
+  if (!normalizedRole) {
+    return {
+      allowed: false,
+      reason: 'unknown_role',
+      normalizedRole: null,
+      userCenterId,
+      childCenterId,
+    };
+  }
+
+  if (!child) {
+    return {
+      allowed: false,
+      reason: 'child_missing',
+      normalizedRole,
+      userCenterId,
+      childCenterId: null,
+    };
+  }
+
+  if (!userCenterId) {
+    return {
+      allowed: false,
+      reason: 'missing_user_center_id',
+      normalizedRole,
+      userCenterId: null,
+      childCenterId,
+    };
+  }
+
+  if (!childCenterId) {
+    return {
+      allowed: false,
+      reason: 'missing_child_center_id',
+      normalizedRole,
+      userCenterId,
+      childCenterId: null,
+    };
+  }
+
+  if (childCenterId !== userCenterId) {
+    return {
+      allowed: false,
+      reason: 'center_mismatch',
+      normalizedRole,
+      userCenterId,
+      childCenterId,
+    };
+  }
+
+  if (normalizedRole === 'director') {
+    return {
+      allowed: true,
+      reason: 'allowed',
+      normalizedRole,
+      userCenterId,
+      childCenterId,
+    };
+  }
+
+  if (normalizedRole === 'teacher') {
+    const allowed = Array.isArray(user.assignedClassroomIds)
+      ? user.assignedClassroomIds.includes(child.classroomId)
+      : false;
+    return {
+      allowed,
+      reason: allowed ? 'allowed' : 'not_assigned_classroom',
+      normalizedRole,
+      userCenterId,
+      childCenterId,
+    };
+  }
+
+  const isGuardian =
+    (Array.isArray(user.childIds) && user.childIds.includes(child.id)) ||
+    (Array.isArray(child.guardianIds) && child.guardianIds.includes(user.id));
+
+  return {
+    allowed: isGuardian,
+    reason: isGuardian ? 'allowed' : 'not_linked_guardian',
+    normalizedRole,
+    userCenterId,
+    childCenterId,
+  };
+}
+
 /** Checks if `user` can access a specific classroom by role & org/assignment scope. */
 export function canAccessClassroom(user: AppUser | null, classroomId: string | null | undefined): boolean {
   if (!user || !classroomId) return false;
-  if (user.role === 'director') return true;
-  if (user.role === 'teacher') {
-    return user.assignedClassroomIds.includes(classroomId);
+  const normalizedRole = normalizeRole(user.role);
+  if (normalizedRole === 'director') return true;
+  if (normalizedRole === 'teacher') {
+    return Array.isArray(user.assignedClassroomIds) && user.assignedClassroomIds.includes(classroomId);
   }
   return false;
 }
 
 /** Checks if `user` can read a child's record & care logs. */
 export function canAccessChild(
-  user: AppUser | null,
-  child: Pick<Child, 'id' | 'organizationId' | 'classroomId' | 'guardianIds'> | null | undefined
+  user: (Pick<AppUser, 'id' | 'organizationId' | 'assignedClassroomIds' | 'childIds'> & {
+    role: UserRole | string;
+    centerId?: string | null;
+  }) | null,
+  child: (Pick<Child, 'id' | 'organizationId' | 'classroomId' | 'guardianIds'> & {
+    centerId?: string | null;
+  }) | null | undefined
 ): boolean {
-  if (!user || !child || child.organizationId !== user.organizationId) return false;
-  if (user.role === 'director') return true;
-  if (user.role === 'teacher') {
-    return user.assignedClassroomIds.includes(child.classroomId);
-  }
-  return user.childIds.includes(child.id) || child.guardianIds.includes(user.id);
+  return evaluateChildAccess(user, child).allowed;
 }
 
 /** Checks if `user` can view a classroom daily log / photo media item. */
@@ -229,6 +371,7 @@ export type PrivilegedAction =
   | 'manage_users'
   | 'manage_classrooms'
   | 'import_children'
+  | 'edit_child_profile'
   | 'create_fee_plan'
   | 'create_invoice'
   | 'pay_invoice'
@@ -252,6 +395,7 @@ const ACTION_ROLES: Record<PrivilegedAction, readonly UserRole[]> = {
   manage_users: ['director'],
   manage_classrooms: ['director'],
   import_children: ['director'],
+  edit_child_profile: ['director'],
   create_fee_plan: ['director'],
   create_invoice: ['director'],
   pay_invoice: ['parent', 'director'],
@@ -276,5 +420,7 @@ export function isRoleAuthorized(
   action: PrivilegedAction
 ): boolean {
   if (!user) return false;
-  return ACTION_ROLES[action].includes(user.role);
+  const normalizedRole = normalizeRole(user.role);
+  if (!normalizedRole) return false;
+  return ACTION_ROLES[action].includes(normalizedRole);
 }

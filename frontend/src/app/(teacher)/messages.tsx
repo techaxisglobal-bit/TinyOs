@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View, type ListRenderItem } from 'react-native';
 
 import { ConversationRow, handleOpenChatConversation } from '@/components/ConversationRow';
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { KeyboardModal } from '@/components/KeyboardModal';
 import { ScreenListShell } from '@/components/ScreenShell';
 import {
@@ -12,8 +13,6 @@ import {
   FontFamilies,
   GlassButton,
   GlassCard,
-  GlassInput,
-  type GlassInputHandle,
   useTheme,
 } from '@/design-system';
 import { canAccessConversation, getAccessibleClassrooms } from '@/lib/auth/rbac';
@@ -40,8 +39,8 @@ export default function TeacherMessagesScreen() {
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [titleError, setTitleError] = useState<string | null>(null);
-  const titleRef = useRef<GlassInputHandle>(null);
-  const bodyRef = useRef<GlassInputHandle>(null);
+  const titleRef = useRef<FormInputHandle>(null);
+  const bodyRef = useRef<FormInputHandle>(null);
 
   const visibleRooms = useMemo(
     () => getAccessibleClassrooms(currentUser, classrooms),
@@ -151,8 +150,9 @@ export default function TeacherMessagesScreen() {
           <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
             Broadcast to {room?.name ?? 'Class'} Families
           </Text>
-          <GlassInput
+          <FormInput
             ref={titleRef}
+            preset="text"
             name="teacher-broadcast-headline"
             label="Headline"
             value={title}
@@ -160,21 +160,17 @@ export default function TeacherMessagesScreen() {
               setTitle(next);
               setTitleError(null);
             }}
-            autoCapitalize="sentences"
             placeholder="Muddy buddy rainboots tomorrow!"
-            returnKeyType="next"
-            blurOnSubmit={false}
-            onSubmitEditing={() => bodyRef.current?.focus()}
+            nextFieldRef={bodyRef}
             error={titleError ?? undefined}
           />
-          <GlassInput
+          <FormInput
             ref={bodyRef}
+            preset="multiline"
             name="teacher-broadcast-body"
             label="Message"
             value={body}
             onChangeText={setBody}
-            multiline
-            autoCapitalize="sentences"
             placeholder="Share calm reminder details for parents…"
           />
           <View style={styles.modalActions}>

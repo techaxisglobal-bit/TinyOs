@@ -4,6 +4,7 @@ import React, { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, StyleSheet, Text, View, type ListRenderItem } from 'react-native';
 
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { KeyboardModal } from '@/components/KeyboardModal';
 import { ScreenListShell } from '@/components/ScreenShell';
 import {
@@ -13,8 +14,6 @@ import {
   FontFamilies,
   GlassButton,
   GlassCard,
-  GlassInput,
-  type GlassInputHandle,
   HorizontalChipScroller,
   useTheme,
 } from '@/design-system';
@@ -84,7 +83,7 @@ export default function DirectorAttendanceScreen() {
   const [filterAll, setFilterAll] = useState(true);
   const [csvOpen, setCsvOpen] = useState(false);
   const [csvText, setCsvText] = useState(SAMPLE_CSV);
-  const csvRef = useRef<GlassInputHandle>(null);
+  const csvRef = useRef<FormInputHandle>(null);
 
   const attendanceByChildId = useMemo(
     () => new Map(attendance.map((a) => [a.childId, a.status])),
@@ -213,13 +212,13 @@ export default function DirectorAttendanceScreen() {
       overlayChildren={
         <KeyboardModal visible={csvOpen} onClose={() => setCsvOpen(false)}>
           <Text style={[styles.name, { color: colors.textPrimary }]}>{t('director.importCsv')}</Text>
-          <GlassInput
+          <FormInput
             ref={csvRef}
+            preset="multiline"
             name="attendance-csv"
             label="CSV Rows (first,last,dob,allergies)"
             value={csvText}
             onChangeText={setCsvText}
-            multiline
             autoCapitalize="none"
             autoCorrect={false}
           />

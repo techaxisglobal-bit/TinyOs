@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, withSpring } from 'react-native-reanimated';
 
-import { KeyboardAwareScreen } from '@/components/KeyboardAwareScreen';
+import { KeyboardScreen } from '@/components/KeyboardScreen';
 import { FontFamilies, Radii, useTheme } from '@/design-system';
 import { resolveSafeHome } from '@/lib/auth/navigation';
 import { haptics } from '@/lib/haptics';
@@ -57,7 +57,7 @@ export function AuthScaffold({
   };
 
   return (
-    <KeyboardAwareScreen maxWidth={600} keyboardVerticalOffset={8} extraBottomPadding={36} transparentSurface>
+    <KeyboardScreen maxWidth={600} keyboardVerticalOffset={8} extraBottomPadding={36} transparentSurface>
       <View style={styles.topBar}>
         {showBack ? (
           <Pressable
@@ -123,7 +123,7 @@ export function AuthScaffold({
       </View>
 
       <View style={styles.body}>{children}</View>
-    </KeyboardAwareScreen>
+    </KeyboardScreen>
   );
 }
 

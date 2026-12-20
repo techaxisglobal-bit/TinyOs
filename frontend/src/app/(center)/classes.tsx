@@ -1,7 +1,9 @@
+import { router } from 'expo-router';
 import { BookOpen, Building2, Plus, UserPlus } from 'lucide-react-native';
 import React, { useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { KeyboardModal } from '@/components/KeyboardModal';
 import { ScreenSectionShell } from '@/components/ScreenShell';
 import {
@@ -11,10 +13,9 @@ import {
   FontFamilies,
   GlassButton,
   GlassCard,
-  GlassInput,
-  type GlassInputHandle,
   useTheme,
 } from '@/design-system';
+import { canAccessChild } from '@/lib/auth/rbac';
 import { haptics } from '@/lib/haptics';
 import type { ActivityDifficulty, Classroom, LearningActivity, LearningCategory } from '@/lib/types/domain';
 import { computeClassroomRatio, useAppStore } from '@/stores/appStore';
@@ -23,7 +24,9 @@ import { useToastStore } from '@/stores/toastStore';
 export default function OwnerClassesAndCurriculumScreen() {
   const { colors } = useTheme();
 
+  const currentUser = useAppStore((s) => s.currentUser);
   const classrooms = useAppStore((s) => s.classrooms);
+  const children = useAppStore((s) => s.children);
   const attendance = useAppStore((s) => s.attendance);
   const staff = useAppStore((s) => s.staff);
   const learningActivities = useAppStore((s) => s.learningActivities);
@@ -35,8 +38,8 @@ export default function OwnerClassesAndCurriculumScreen() {
   const [roomName, setRoomName] = useState('');
   const [ratio, setRatio] = useState('6');
   const [roomNameError, setRoomNameError] = useState<string | null>(null);
-  const roomNameRef = useRef<GlassInputHandle>(null);
-  const ratioRef = useRef<GlassInputHandle>(null);
+  const roomNameRef = useRef<FormInputHandle>(null);
+  const ratioRef = useRef<FormInputHandle>(null);
 
   const [actOpen, setActOpen] = useState(false);
   const [actTitle, setActTitle] = useState('');
@@ -44,8 +47,8 @@ export default function OwnerClassesAndCurriculumScreen() {
   const [actDifficulty, setActDifficulty] = useState<ActivityDifficulty>('explorer');
   const [actSummary, setActSummary] = useState('');
   const [actTitleError, setActTitleError] = useState<string | null>(null);
-  const actTitleRef = useRef<GlassInputHandle>(null);
-  const summaryRef = useRef<GlassInputHandle>(null);
+  const actTitleRef = useRef<FormInputHandle>(null);
+  const summaryRef = useRef<FormInputHandle>(null);
 
   const handleCreateRoom = () => {
     if (!roomName.trim()) {
@@ -100,6 +103,12 @@ export default function OwnerClassesAndCurriculumScreen() {
     data: ClassesSectionItem[];
   };
 
+  const accessibleChildren = useMemo(
+    () =>
+      children.filter((ch) => (currentUser ? canAccessChild(currentUser, ch) : true)),
+    [children, currentUser]
+  );
+
   const sections = useMemo<ClassesSection[]>(
     () => [
       {
@@ -130,7 +139,7 @@ export default function OwnerClassesAndCurriculumScreen() {
       subtitle="Create rooms, assign teachers & curate activities"
       sections={sections}
       keyExtractor={(item) => `${item.kind}-${item.id}`}
-      extraData={{ attendance, staff }}
+      extraData={{ attendance, staff, accessibleChildren }}
       ListEmptyComponent={
         <EmptyState
           variant="empty"
@@ -176,6 +185,7 @@ export default function OwnerClassesAndCurriculumScreen() {
           const c = item.classroom;
           const roomRatio = computeClassroomRatio(c, attendance);
           const assignedTeachers = staff.filter((s) => s.classroomIds.includes(c.id));
+          const roomChildren = accessibleChildren.filter((ch) => ch.classroomId === c.id);
           return (
             <GlassCard style={styles.cardGap}>
               <View style={styles.sectionHeader}>
@@ -197,6 +207,21 @@ export default function OwnerClassesAndCurriculumScreen() {
                 ))}
                 {assignedTeachers.length === 0 ? <CloudChip label="Float Teacher Coverage" tone="blush" /> : null}
               </View>
+
+              {roomChildren.length > 0 ? (
+                <View style={styles.chipWrap}>
+                  {roomChildren.map((ch) => (
+                    <CloudChip
+                      key={ch.id}
+                      label={`${ch.firstName} ${ch.lastName}`}
+                      tone="lavender"
+                      onPress={() =>
+                        router.push({ pathname: '/child/[childId]', params: { childId: ch.id } })
+                      }
+                    />
+                  ))}
+                </View>
+              ) : null}
 
               <View style={styles.btnRow}>
                 <GlassButton
@@ -248,8 +273,10 @@ export default function OwnerClassesAndCurriculumScreen() {
             }}
           >
             <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>Create Classroom</Text>
-            <GlassInput
+            <FormInput
               ref={roomNameRef}
+              preset="text"
+              autoCapitalize="words"
               name="create-room-name"
               label="Classroom Name"
               value={roomName}
@@ -257,20 +284,17 @@ export default function OwnerClassesAndCurriculumScreen() {
                 setRoomName(next);
                 setRoomNameError(null);
               }}
-              autoCapitalize="words"
               placeholder="Starlight Pre-K"
-              returnKeyType="next"
-              blurOnSubmit={false}
-              onSubmitEditing={() => ratioRef.current?.focus()}
+              nextFieldRef={ratioRef}
               error={roomNameError ?? undefined}
             />
-            <GlassInput
+            <FormInput
               ref={ratioRef}
+              preset="numeric"
               name="create-room-ratio"
               label="Target Children per Teacher"
               value={ratio}
               onChangeText={setRatio}
-              keyboardType="number-pad"
               returnKeyType="done"
               onSubmitEditing={handleCreateRoom}
             />
@@ -289,8 +313,10 @@ export default function OwnerClassesAndCurriculumScreen() {
             }}
           >
             <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>New Learning Activity</Text>
-            <GlassInput
+            <FormInput
               ref={actTitleRef}
+              preset="text"
+              autoCapitalize="words"
               name="create-activity-title"
               label="Activity Title"
               value={actTitle}
@@ -298,11 +324,8 @@ export default function OwnerClassesAndCurriculumScreen() {
                 setActTitle(next);
                 setActTitleError(null);
               }}
-              autoCapitalize="words"
               placeholder="Lavender Moon Rhythm"
-              returnKeyType="next"
-              blurOnSubmit={false}
-              onSubmitEditing={() => summaryRef.current?.focus()}
+              nextFieldRef={summaryRef}
               error={actTitleError ?? undefined}
             />
             <View style={styles.chipWrap}>
@@ -326,14 +349,13 @@ export default function OwnerClassesAndCurriculumScreen() {
                 />
               ))}
             </View>
-            <GlassInput
+            <FormInput
               ref={summaryRef}
+              preset="multiline"
               name="create-activity-summary"
               label="Prompt Summary"
               value={actSummary}
               onChangeText={setActSummary}
-              multiline
-              autoCapitalize="sentences"
               placeholder="Guide gentle exploratory steps…"
             />
             <View style={styles.btnRow}>

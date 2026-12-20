@@ -2,6 +2,7 @@ import { Calendar, Clock, Plus, Sparkles } from 'lucide-react-native';
 import React, { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { KeyboardModal } from '@/components/KeyboardModal';
 import { ScreenListShell } from '@/components/ScreenShell';
 import {
@@ -11,8 +12,6 @@ import {
   FontFamilies,
   GlassButton,
   GlassCard,
-  GlassInput,
-  type GlassInputHandle,
   useTheme,
 } from '@/design-system';
 import { getAccessibleClassrooms } from '@/lib/auth/rbac';
@@ -43,9 +42,9 @@ export default function TeacherScheduleScreen() {
   const [timeRange, setTimeRange] = useState('10:30 AM');
   const [detail, setDetail] = useState('');
   const [titleError, setTitleError] = useState<string | null>(null);
-  const titleRef = useRef<GlassInputHandle>(null);
-  const timeRef = useRef<GlassInputHandle>(null);
-  const detailRef = useRef<GlassInputHandle>(null);
+  const titleRef = useRef<FormInputHandle>(null);
+  const timeRef = useRef<FormInputHandle>(null);
+  const detailRef = useRef<FormInputHandle>(null);
 
   const visibleRooms = getAccessibleClassrooms(currentUser, classrooms);
   const room = visibleRooms.find((c) => c.id === activeClassroomId) ?? visibleRooms[0];
@@ -181,8 +180,9 @@ export default function TeacherScheduleScreen() {
           <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
             New Lesson Plan / Event
           </Text>
-          <GlassInput
+          <FormInput
             ref={titleRef}
+            preset="text"
             name="lesson-title"
             label="Lesson Title"
             value={title}
@@ -190,32 +190,27 @@ export default function TeacherScheduleScreen() {
               setTitle(next);
               setTitleError(null);
             }}
-            autoCapitalize="sentences"
             placeholder="Paper Cloud Mobiles"
-            returnKeyType="next"
-            blurOnSubmit={false}
-            onSubmitEditing={() => timeRef.current?.focus()}
+            nextFieldRef={timeRef}
             error={titleError ?? undefined}
           />
-          <GlassInput
+          <FormInput
             ref={timeRef}
+            preset="text"
             name="lesson-time-window"
             label="Time Window"
             value={timeRange}
             onChangeText={setTimeRange}
             autoCapitalize="none"
-            returnKeyType="next"
-            blurOnSubmit={false}
-            onSubmitEditing={() => detailRef.current?.focus()}
+            nextFieldRef={detailRef}
           />
-          <GlassInput
+          <FormInput
             ref={detailRef}
+            preset="multiline"
             name="lesson-notes"
             label="Materials & Notes"
             value={detail}
             onChangeText={setDetail}
-            multiline
-            autoCapitalize="sentences"
             placeholder="Cotton wool, lavender construction cards…"
           />
           <View style={styles.modalActions}>

@@ -106,7 +106,13 @@ export function CloudBottomSheet({
             style={[
               styles.sheetContainer,
               {
-                maxHeight: Math.max(260, windowHeight - insets.top - 24),
+                maxHeight: Math.max(
+                  200,
+                  windowHeight -
+                    Math.max(insets.top, 16) -
+                    (Platform.OS === 'ios' && keyboardVisible ? keyboardHeight : 0) -
+                    (keyboardVisible ? 20 : 24)
+                ),
                 backgroundColor: reduceTransparency ? colors.glassFillOpaque : colors.bgElevated,
                 borderColor: colors.cardBorder,
                 paddingBottom: keyboardVisible ? 12 : Math.max(20, insets.bottom + 12),
@@ -151,10 +157,11 @@ export function CloudBottomSheet({
               onScroll={handleScroll}
               scrollEventThrottle={16}
               keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="on-drag"
-              automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+              contentInsetAdjustmentBehavior="automatic"
+              automaticallyAdjustKeyboardInsets={false}
               showsVerticalScrollIndicator={false}
-              bounces={false}
+              bounces={Platform.OS === 'ios'}
               overScrollMode="never"
               nestedScrollEnabled
               contentContainerStyle={styles.sheetScroll}

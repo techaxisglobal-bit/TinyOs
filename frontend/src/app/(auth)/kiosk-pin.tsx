@@ -6,8 +6,9 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 import type { z } from 'zod';
 
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
-import { FontFamilies, GlassButton, GlassCard, GlassInput, type GlassInputHandle, useTheme } from '@/design-system';
+import { FontFamilies, GlassButton, GlassCard, useTheme } from '@/design-system';
 import { safeBack } from '@/lib/auth/navigation';
 import { kioskPinSchema } from '@/lib/auth/validation';
 import { haptics } from '@/lib/haptics';
@@ -23,8 +24,8 @@ export default function ParentKioskPinScreen() {
 
   const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(false);
-  const pinRef = useRef<GlassInputHandle>(null);
-  const confirmPinRef = useRef<GlassInputHandle>(null);
+  const pinRef = useRef<FormInputHandle>(null);
+  const confirmPinRef = useRef<FormInputHandle>(null);
 
   const {
     control,
@@ -78,23 +79,16 @@ export default function ParentKioskPinScreen() {
           control={control}
           name="pin"
           render={({ field: { onChange, value } }) => (
-            <GlassInput
+            <FormInput
               ref={pinRef}
+              preset="pin"
               name="kiosk-setup-pin"
               testID="kiosk-pin-input"
               label="4 to 6 Digit Tablet PIN"
               value={value}
               onChangeText={onChange}
-              keyboardType="number-pad"
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="off"
-              secureTextEntry
-              showPasswordToggle
               maxLength={6}
-              returnKeyType="next"
-              blurOnSubmit={false}
-              onSubmitEditing={() => confirmPinRef.current?.focus()}
+              nextFieldRef={confirmPinRef}
               placeholder="••••"
               error={errors.pin?.message}
             />
@@ -105,19 +99,14 @@ export default function ParentKioskPinScreen() {
           control={control}
           name="confirmPin"
           render={({ field: { onChange, value } }) => (
-            <GlassInput
+            <FormInput
               ref={confirmPinRef}
+              preset="pin"
               name="kiosk-setup-confirm-pin"
               testID="kiosk-pin-confirm-input"
               label="Confirm Tablet PIN"
               value={value}
               onChangeText={onChange}
-              keyboardType="number-pad"
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="off"
-              secureTextEntry
-              showPasswordToggle
               maxLength={6}
               returnKeyType="done"
               onSubmitEditing={() => {

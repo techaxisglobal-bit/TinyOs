@@ -23,7 +23,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 
-import { KeyboardAwareScreen } from '@/components/KeyboardAwareScreen';
+import { KeyboardScreen } from '@/components/KeyboardScreen';
 import { FontFamilies, Radii, useTabBarSpacing, useTheme } from '@/design-system';
 import { safeBack } from '@/lib/auth/navigation';
 import { filterNotificationsForUser } from '@/lib/auth/rbac';
@@ -311,7 +311,7 @@ export function ScreenShell({
   }
 
   return (
-    <KeyboardAwareScreen
+    <KeyboardScreen
       scrollable
       maxWidth={maxWidth}
       scrollTestID="screen-shell-scroll"
@@ -333,7 +333,7 @@ export function ScreenShell({
       {header}
       {offlineBanner}
       {children}
-    </KeyboardAwareScreen>
+    </KeyboardScreen>
   );
 }
 
@@ -463,8 +463,9 @@ export function ScreenListShell<ItemT>({
         getItemLayout={getItemLayout}
         style={[styles.flex, { backgroundColor: surfaceBg }]}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+        contentInsetAdjustmentBehavior="automatic"
+        automaticallyAdjustKeyboardInsets={false}
         bounces={Platform.OS === 'ios'}
         alwaysBounceVertical={Platform.OS === 'ios'}
         overScrollMode="auto"
@@ -578,8 +579,9 @@ export function ScreenSectionShell<ItemT, SectionT>({
         extraData={extraData}
         style={[styles.flex, { backgroundColor: surfaceBg }]}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+        contentInsetAdjustmentBehavior="automatic"
+        automaticallyAdjustKeyboardInsets={false}
         bounces={Platform.OS === 'ios'}
         alwaysBounceVertical={Platform.OS === 'ios'}
         overScrollMode="auto"

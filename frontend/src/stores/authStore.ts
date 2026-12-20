@@ -65,10 +65,12 @@ function syncUserToAppStore(user: AppUser, membership: Membership): void {
     appStorage.getString(STORAGE_KIOSK_PIN_KEY) === '1' || Boolean(user.hasKioskPin);
 
   appStorage.set(STORAGE_ACTIVE_MEMBERSHIP_KEY, membership.id);
+  const effectiveCenterId = (membership.centerId ?? membership.organizationId ?? '').trim();
 
   const syncedUser: AppUser = {
     ...user,
-    organizationId: membership.organizationId,
+    organizationId: effectiveCenterId,
+    centerId: effectiveCenterId || null,
     role: membership.role,
     assignedClassroomIds: membership.classroomIds,
     childIds: membership.childIds,
@@ -76,12 +78,46 @@ function syncUserToAppStore(user: AppUser, membership: Membership): void {
     hasKioskPin,
   };
 
-  useAppStore.setState((state) => ({
-    currentUser: syncedUser,
-    isLocked: false,
-    activeChildId: membership.childIds[0] ?? null,
-    activeClassroomId: membership.classroomIds[0] ?? state.classrooms[0]?.id ?? null,
-  }));
+  useAppStore.setState((state) => {
+    const sameOrg = state.organization.id === effectiveCenterId;
+    return {
+      currentUser: syncedUser,
+      isLocked: false,
+      organization: {
+        ...state.organization,
+        id: effectiveCenterId || state.organization.id,
+        name: membership.organizationName || state.organization.name,
+      },
+      sites: sameOrg ? state.sites : state.sites.filter((s) => s.organizationId === effectiveCenterId),
+      classrooms: sameOrg
+        ? state.classrooms
+        : state.classrooms.filter((c) => (c.centerId ?? c.organizationId) === effectiveCenterId),
+      children: sameOrg
+        ? state.children
+        : state.children.filter((c) => (c.centerId ?? c.organizationId) === effectiveCenterId),
+      pickups: sameOrg ? state.pickups : state.pickups.filter((p) => p.organizationId === effectiveCenterId),
+      attendance: sameOrg
+        ? state.attendance
+        : state.attendance.filter((a) => a.organizationId === effectiveCenterId),
+      activityLogs: sameOrg
+        ? state.activityLogs
+        : state.activityLogs.filter((l) => l.organizationId === effectiveCenterId),
+      invoices: sameOrg
+        ? state.invoices
+        : state.invoices.filter((i) => i.organizationId === effectiveCenterId),
+      payments: sameOrg
+        ? state.payments
+        : state.payments.filter((p) => p.organizationId === effectiveCenterId),
+      ledger: sameOrg ? state.ledger : state.ledger.filter((e) => e.organizationId === effectiveCenterId),
+      activeChildId: membership.childIds[0] ?? null,
+      activeClassroomId:
+        membership.classroomIds[0] ?? (sameOrg ? state.classrooms[0]?.id ?? null : null),
+    };
+  });
+
+  if (useAppStore.getState().isOnline) {
+    useAppStore.getState().refreshWorkspaceData().catch(() => {});
+  }
 }
 
 type MembershipLookupResult =

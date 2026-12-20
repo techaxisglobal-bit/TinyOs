@@ -73,6 +73,9 @@ function ensureGoogleConfigured(force = false): { webClientId: string; iosClient
   if (!webClientId || webClientId.includes('your-web-client-id')) {
     throw new Error('GOOGLE_WEB_CLIENT_ID is not configured.');
   }
+  if (Platform.OS === 'ios' && (!iosClientId || iosClientId.includes('your-ios-client-id'))) {
+    throw new Error('GOOGLE_IOS_CLIENT_ID is not configured.');
+  }
 
   const configKey = `${webClientId}|${iosClientId}`;
   if (force || googleConfiguredForKey !== configKey) {
@@ -260,7 +263,12 @@ export const authService = {
     } catch (err) {
       const code =
         err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : '';
-      if (code === 'ERR_REQUEST_CANCELED' || code === 'ERR_CANCELED') {
+      if (
+        code === 'ERR_REQUEST_CANCELED' ||
+        code === 'ERR_CANCELED' ||
+        code === 'ERR_APPLE_AUTHENTICATION_CANCELED' ||
+        code === '1001'
+      ) {
         return { canceled: true };
       }
       throw err;
@@ -334,12 +342,23 @@ export const authService = {
       response = await GoogleSignin.signIn();
     } catch (err) {
       if (isErrorWithCode(err)) {
-        if (err.code === statusCodes.SIGN_IN_CANCELLED) {
+        if (
+          err.code === statusCodes.SIGN_IN_CANCELLED ||
+          err.code === '-5' ||
+          err.code === '12501'
+        ) {
           return { canceled: true };
         }
         if (err.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
           throw new Error('Google Play Services is unavailable on this device.');
         }
+      }
+      const rawCode =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (rawCode === '-5' || rawCode === '12501' || rawCode === 'ERR_CANCELED') {
+        return { canceled: true };
       }
       throw err;
     }
@@ -716,6 +735,7 @@ export const authService = {
       return {
         id: r.id,
         organizationId: r.organization_id,
+        centerId: r.organization_id,
         organizationName: orgRel?.name ?? 'TinyOs Center',
         role: normalized,
         isOwner: Boolean(r.is_owner),
@@ -733,6 +753,12 @@ export const authService = {
       role: string | null;
       onboarding_completed: boolean | null;
       consent_signed_at?: string | null;
+    };
+
+    type CenterMemberRow = {
+      id: string;
+      center_id: string;
+      role: string;
     };
 
     let partFData: PartFProfileRow | null = null;
@@ -758,33 +784,75 @@ export const authService = {
         );
       }
       partFData = typedProfileRes.data ?? null;
-      const centerId = partFData?.center_id ?? partFData?.organization_id;
-      if (partFData) {
-        rawRoleValue = partFData.role;
-      }
-      if (partFData?.onboarding_completed && centerId) {
-        const mappedRole = normalizeRole(partFData.role);
-        if (!mappedRole) {
-          throw new ProfileRoleError(
-            'UNKNOWN_ROLE',
-            `Unknown profile role ${formatRawRole(partFData.role)}.`,
-            partFData.role === null || partFData.role === undefined
-              ? 'null'
-              : String(partFData.role)
-          );
-        }
-        memberships = [
-          {
-            id: `profile-${partFData.id}`,
-            organizationId: centerId,
+
+      const cmTable = supabase.from('center_members') as { select?: unknown } | null | undefined;
+      const rawCenterMembersRes =
+        typeof cmTable?.select === 'function'
+          ? await supabase.from('center_members').select('id, center_id, role').eq('user_id', userId)
+          : { data: null, error: null };
+      const typedCenterMembersRes = rawCenterMembersRes as {
+        data: CenterMemberRow[] | null;
+        error: { message?: string } | null;
+      };
+
+      if (!typedCenterMembersRes.error && Array.isArray(typedCenterMembersRes.data) && typedCenterMembersRes.data.length > 0) {
+        memberships = typedCenterMembersRes.data.map((cm) => {
+          if (rawRoleValue === null) {
+            rawRoleValue = cm.role;
+          }
+          const mappedRole = normalizeRole(cm.role);
+          if (!mappedRole) {
+            throw new ProfileRoleError(
+              'UNKNOWN_ROLE',
+              `Unknown center membership role ${formatRawRole(cm.role)}.`,
+              cm.role === null || cm.role === undefined ? 'null' : String(cm.role)
+            );
+          }
+          return {
+            id: cm.id,
+            organizationId: cm.center_id,
+            centerId: cm.center_id,
             organizationName: 'TinyOs Center',
             role: mappedRole,
             isOwner: mappedRole === 'director',
             classroomIds: [],
             childIds: mappedRole === 'parent' ? childIds : [],
             status: 'active',
-          },
-        ];
+          };
+        });
+      } else {
+        const centerId = partFData?.center_id ?? partFData?.organization_id;
+        if (partFData) {
+          rawRoleValue = partFData.role;
+        }
+        const mappedRole = partFData ? normalizeRole(partFData.role) : null;
+        const canAcceptProfileMembership =
+          Boolean(centerId) &&
+          (Boolean(partFData?.onboarding_completed) || (mappedRole !== null && mappedRole !== 'parent'));
+        if (canAcceptProfileMembership && centerId) {
+          if (!mappedRole) {
+            throw new ProfileRoleError(
+              'UNKNOWN_ROLE',
+              `Unknown profile role ${formatRawRole(partFData?.role)}.`,
+              partFData?.role === null || partFData?.role === undefined
+                ? 'null'
+                : String(partFData.role)
+            );
+          }
+          memberships = [
+            {
+              id: `profile-${partFData!.id}`,
+              organizationId: centerId,
+              centerId,
+              organizationName: 'TinyOs Center',
+              role: mappedRole,
+              isOwner: mappedRole === 'director',
+              classroomIds: [],
+              childIds: mappedRole === 'parent' ? childIds : [],
+              status: 'active',
+            },
+          ];
+        }
       }
     }
 

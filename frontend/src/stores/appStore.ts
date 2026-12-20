@@ -8,6 +8,7 @@ import {
   canAccessClassroom,
   canAccessConversation,
   canAccessInvoice,
+  evaluateChildAccess,
   filterNotificationsForUser,
   isRoleAuthorized,
   type PrivilegedAction,
@@ -110,6 +111,8 @@ interface AppState {
   currentUser: AppUser | null;
   isLocked: boolean;
   isOnline: boolean;
+  workspaceLoading: boolean;
+  workspaceLoadError: string | null;
   themePreference: ThemePreference;
   reducedBlur: boolean;
   activeChildId: string | null;
@@ -159,6 +162,19 @@ interface AppState {
   // Center Setup
   addClassroom: (input: { name: string; ageGroup: Classroom['ageGroup']; targetRatioChildren: number; capacity: number; colorToken: ClassroomColorToken }) => void;
   addChild: (input: { firstName: string; lastName: string; dob: string; classroomId: string; allergies: string[]; medicalNotes?: string }) => void;
+  updateChildProfile: (
+    childId: string,
+    patch: {
+      firstName?: string;
+      lastName?: string;
+      dob?: string;
+      classroomId?: string;
+      allergies?: string[];
+      medicalNotes?: string | null;
+      enrollmentStatus?: Child['enrollmentStatus'];
+    }
+  ) => Promise<{ ok: boolean; error?: string }>;
+  fetchChildById: (childId: string) => Promise<{ child: Child | null; error: string | null }>;
   importChildrenCsv: (csvText: string, defaultClassroomId: string) => number;
   addAuthorizedPickup: (input: { childId: string; fullName: string; relationship: string; phone: string; pinCode: string }) => void;
   assignStaffToRoom: (classroomId: string, delta: number) => void;
@@ -229,6 +245,99 @@ interface AppState {
 }
 
 const AVATAR_COLORS = AVATAR_PALETTE_COLORS;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(value: string | null | undefined): value is string {
+  return typeof value === 'string' && UUID_REGEX.test(value.trim());
+}
+
+function resolveActiveCenterId(state: Pick<AppState, 'currentUser' | 'organization'>): string {
+  const fromUser = state.currentUser?.centerId ?? state.currentUser?.organizationId;
+  return (fromUser && fromUser.trim()) || state.organization.id;
+}
+
+function hasCallableMethod(target: unknown, method: string): boolean {
+  return Boolean(
+    target &&
+      typeof target === 'object' &&
+      typeof (target as Record<string, unknown>)[method] === 'function'
+  );
+}
+
+async function hasActiveSupabaseSession(): Promise<boolean> {
+  if (!isSupabaseConfigured || !hasCallableMethod(supabase.auth, 'getSession')) {
+    return false;
+  }
+  try {
+    const { data } = await supabase.auth.getSession();
+    return Boolean(data?.session?.user);
+  } catch {
+    return false;
+  }
+}
+
+type SupabaseChildRow = {
+  id: string;
+  organization_id: string | null;
+  center_id: string | null;
+  site_id: string;
+  classroom_id: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  name: string | null;
+  dob: string | null;
+  date_of_birth: string | null;
+  allergies: unknown;
+  medical_notes: string | null;
+  emergency_contacts: unknown;
+  enrollment_status: string | null;
+};
+
+function mapSupabaseChildRow(
+  row: SupabaseChildRow,
+  guardianIds: string[],
+  colorIndex: number
+): Child {
+  const effectiveCenterId = (row.center_id ?? row.organization_id ?? '').trim();
+  const fullNameParts = (row.name ?? '').trim().split(/\s+/).filter(Boolean);
+  const firstName = (row.first_name ?? fullNameParts[0] ?? 'Child').trim();
+  const lastName = (row.last_name ?? fullNameParts.slice(1).join(' ')).trim();
+  const allergies = Array.isArray(row.allergies)
+    ? row.allergies.map((item) => String(item).trim()).filter(Boolean)
+    : [];
+  const emergencyContacts = Array.isArray(row.emergency_contacts)
+    ? row.emergency_contacts
+        .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object'))
+        .map((c) => ({
+          name: String(c.name ?? 'Emergency Contact'),
+          phone: String(c.phone ?? ''),
+          relation: String(c.relation ?? 'Guardian'),
+        }))
+    : [];
+  const statusRaw = row.enrollment_status;
+  const enrollmentStatus: Child['enrollmentStatus'] =
+    statusRaw === 'waitlist' || statusRaw === 'withdrawn' || statusRaw === 'graduated'
+      ? statusRaw
+      : 'enrolled';
+
+  return {
+    id: row.id,
+    organizationId: effectiveCenterId,
+    centerId: effectiveCenterId || null,
+    siteId: row.site_id,
+    classroomId: row.classroom_id ?? '',
+    firstName,
+    lastName,
+    dob: row.dob ?? row.date_of_birth ?? '2024-01-01',
+    avatarColor: AVATAR_COLORS[colorIndex % AVATAR_COLORS.length],
+    allergies,
+    medicalNotes: row.medical_notes ?? null,
+    emergencyContacts,
+    enrollmentStatus,
+    guardianIds,
+    strengths: CHILD_STRENGTHS[row.id] ?? ['Curious Explorer', 'Kind Helper'],
+  };
+}
 
 function guardRoleAction(user: AppUser | null, action: PrivilegedAction): boolean {
   if (!user) return true;
@@ -239,6 +348,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   currentUser: null,
   isLocked: false,
   isOnline: true,
+  workspaceLoading: false,
+  workspaceLoadError: null,
   themePreference: (appStorage.getString('TINYOS_THEME') as ThemePreference) || 'system',
   reducedBlur: appStorage.getString('TINYOS_REDUCED_BLUR') === '1',
   activeChildId: DEMO_CHILDREN[0].id,
@@ -307,6 +418,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       currentUser: null,
       isLocked: false,
+      workspaceLoading: false,
+      workspaceLoadError: null,
       activeChildId: null,
       activeClassroomId: null,
       classrooms: [],
@@ -401,10 +514,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   addClassroom: (input) =>
     set((state) => {
       if (!guardRoleAction(state.currentUser, 'manage_classrooms')) return state;
+      const centerId = resolveActiveCenterId(state);
       const next: Classroom = {
         id: `room-${Date.now()}`,
-        organizationId: state.organization.id,
-        siteId: state.sites[0].id,
+        organizationId: centerId,
+        centerId,
+        siteId: state.sites[0]?.id ?? 'site-default',
         name: input.name.trim(),
         ageGroup: input.ageGroup,
         targetRatioChildren: input.targetRatioChildren,
@@ -418,7 +533,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         auditLogs: [
           {
             id: `aud-${Date.now()}`,
-            organizationId: state.organization.id,
+            organizationId: centerId,
             actorName: state.currentUser?.fullName ?? 'Director',
             action: 'classroom.created',
             targetTable: 'classrooms',
@@ -430,30 +545,264 @@ export const useAppStore = create<AppState>((set, get) => ({
       };
     }),
 
-  addChild: (input) =>
-    set((state) => {
-      if (!guardRoleAction(state.currentUser, 'import_children')) return state;
-      const next: Child = {
-        id: `child-${Date.now()}`,
-        organizationId: state.organization.id,
-        siteId: state.sites[0].id,
-        classroomId: input.classroomId,
-        firstName: input.firstName.trim(),
-        lastName: input.lastName.trim(),
-        dob: input.dob,
-        avatarColor: AVATAR_COLORS[state.children.length % AVATAR_COLORS.length],
-        allergies: input.allergies,
-        medicalNotes: input.medicalNotes,
-        emergencyContacts: [],
-        enrollmentStatus: 'enrolled',
-        guardianIds: [],
+  addChild: (input) => {
+    const prevState = get();
+    if (!guardRoleAction(prevState.currentUser, 'import_children')) return;
+    const centerId = resolveActiveCenterId(prevState);
+    const siteId = prevState.sites[0]?.id ?? 'site-default';
+    const next: Child = {
+      id: `child-${Date.now()}`,
+      organizationId: centerId,
+      centerId,
+      siteId,
+      classroomId: input.classroomId,
+      firstName: input.firstName.trim(),
+      lastName: input.lastName.trim(),
+      dob: input.dob,
+      avatarColor: AVATAR_COLORS[prevState.children.length % AVATAR_COLORS.length],
+      allergies: input.allergies,
+      medicalNotes: input.medicalNotes ?? null,
+      emergencyContacts: [],
+      enrollmentStatus: 'enrolled',
+      guardianIds: [],
+    };
+    set((state) => ({ children: [...state.children, next] }));
+
+    if (
+      isSupabaseConfigured &&
+      prevState.isOnline &&
+      isUuid(centerId) &&
+      isUuid(siteId) &&
+      hasCallableMethod(supabase.from('children'), 'insert')
+    ) {
+      void (async () => {
+        try {
+          if (!(await hasActiveSupabaseSession())) return;
+          const { data } = await supabase
+            .from('children')
+            .insert({
+              organization_id: centerId,
+              center_id: centerId,
+              site_id: siteId,
+              classroom_id: isUuid(input.classroomId) ? input.classroomId : null,
+              first_name: next.firstName,
+              last_name: next.lastName,
+              name: `${next.firstName} ${next.lastName}`.trim(),
+              dob: next.dob,
+              date_of_birth: next.dob,
+              allergies: next.allergies,
+              medical_notes: next.medicalNotes ?? null,
+              enrollment_status: next.enrollmentStatus,
+            })
+            .select('id')
+            .single();
+          if (data?.id) {
+            set((state) => ({
+              children: state.children.map((c) => (c.id === next.id ? { ...c, id: data.id } : c)),
+            }));
+          }
+        } catch {
+          // Local enrollment remains in store cleanly if offline/RLS insert isn't ready
+        }
+      })();
+    }
+  },
+
+  updateChildProfile: async (childId, patch) => {
+    const state = get();
+    if (!guardRoleAction(state.currentUser, 'edit_child_profile')) {
+      return { ok: false, error: 'Only center admins can edit child profiles.' };
+    }
+    const target = state.children.find((c) => c.id === childId);
+    if (!target) {
+      return { ok: false, error: 'Child profile not found.' };
+    }
+    const decision = evaluateChildAccess(state.currentUser, target);
+    if (!decision.allowed) {
+      return { ok: false, error: 'This child belongs to a different center.' };
+    }
+
+    const updatedFirst = patch.firstName !== undefined ? patch.firstName.trim() : target.firstName;
+    const updatedLast = patch.lastName !== undefined ? patch.lastName.trim() : target.lastName;
+    if (!updatedFirst) {
+      return { ok: false, error: 'First name is required.' };
+    }
+
+    const nextChild: Child = {
+      ...target,
+      firstName: updatedFirst,
+      lastName: updatedLast,
+      dob: patch.dob !== undefined ? patch.dob.trim() || target.dob : target.dob,
+      classroomId: patch.classroomId !== undefined ? patch.classroomId : target.classroomId,
+      allergies: patch.allergies !== undefined ? patch.allergies : target.allergies,
+      medicalNotes: patch.medicalNotes !== undefined ? patch.medicalNotes : target.medicalNotes,
+      enrollmentStatus:
+        patch.enrollmentStatus !== undefined ? patch.enrollmentStatus : target.enrollmentStatus,
+    };
+
+    if (
+      isSupabaseConfigured &&
+      state.isOnline &&
+      isUuid(childId) &&
+      hasCallableMethod(supabase.from('children'), 'update') &&
+      (await hasActiveSupabaseSession())
+    ) {
+      const { error } = await supabase
+        .from('children')
+        .update({
+          first_name: nextChild.firstName,
+          last_name: nextChild.lastName,
+          name: `${nextChild.firstName} ${nextChild.lastName}`.trim(),
+          dob: nextChild.dob,
+          date_of_birth: nextChild.dob,
+          classroom_id: isUuid(nextChild.classroomId) ? nextChild.classroomId : null,
+          allergies: nextChild.allergies,
+          medical_notes: nextChild.medicalNotes ?? null,
+          enrollment_status: nextChild.enrollmentStatus,
+          center_id: target.centerId ?? target.organizationId,
+        })
+        .eq('id', childId);
+      if (error) {
+        return { ok: false, error: error.message || 'Unable to save child profile changes.' };
+      }
+    }
+
+    const centerId = resolveActiveCenterId(state);
+    set((curr) => ({
+      children: curr.children.map((c) => (c.id === childId ? nextChild : c)),
+      auditLogs: [
+        {
+          id: `aud-${Date.now()}`,
+          organizationId: centerId,
+          actorName: curr.currentUser?.fullName ?? 'Center Admin',
+          action: 'child.updated',
+          targetTable: 'children',
+          metadata: { childId, name: `${nextChild.firstName} ${nextChild.lastName}`.trim() },
+          createdAt: new Date().toISOString(),
+        },
+        ...curr.auditLogs,
+      ],
+    }));
+
+    return { ok: true };
+  },
+
+  fetchChildById: async (childId) => {
+    const cleanId = childId.trim();
+    const state = get();
+    const localMatch = state.children.find((c) => c.id === cleanId) ?? null;
+
+    if (!isSupabaseConfigured || !state.currentUser || !isUuid(cleanId)) {
+      return { child: localMatch, error: null };
+    }
+
+    const childrenTable = supabase.from('children');
+    if (!hasCallableMethod(childrenTable, 'select') || !(await hasActiveSupabaseSession())) {
+      return { child: localMatch, error: null };
+    }
+
+    try {
+      const childRes = await supabase
+        .from('children')
+        .select(
+          'id, organization_id, center_id, site_id, classroom_id, first_name, last_name, name, dob, date_of_birth, allergies, medical_notes, emergency_contacts, enrollment_status'
+        )
+        .eq('id', cleanId)
+        .maybeSingle();
+
+      if (childRes.error) {
+        return {
+          child: localMatch,
+          error: childRes.error.message || 'Unable to load child profile.',
+        };
+      }
+
+      if (!childRes.data) {
+        return { child: localMatch, error: null };
+      }
+
+      const guardianIds = new Set<string>();
+      const guardiansTable = supabase.from('guardians');
+      if (hasCallableMethod(guardiansTable, 'select')) {
+        const gRes = await supabase
+          .from('guardians')
+          .select('user_id')
+          .eq('child_id', cleanId);
+        if (!gRes.error && Array.isArray(gRes.data)) {
+          gRes.data.forEach((g) => guardianIds.add(g.user_id));
+        }
+      }
+
+      const childGuardiansTable = supabase.from('child_guardians');
+      if (hasCallableMethod(childGuardiansTable, 'select')) {
+        const cgRes = await supabase
+          .from('child_guardians')
+          .select('parent_id')
+          .eq('child_id', cleanId);
+        if (!cgRes.error && Array.isArray(cgRes.data)) {
+          cgRes.data.forEach((cg) => guardianIds.add(cg.parent_id));
+        }
+      }
+
+      const pickupsTable = supabase.from('authorized_pickups');
+      let mappedPickups: AuthorizedPickup[] | null = null;
+      if (hasCallableMethod(pickupsTable, 'select')) {
+        const pRes = await supabase
+          .from('authorized_pickups')
+          .select('id, organization_id, child_id, full_name, name, relationship, phone, qr_token, is_active')
+          .eq('child_id', cleanId);
+        if (!pRes.error && Array.isArray(pRes.data)) {
+          mappedPickups = pRes.data.map((p) => ({
+            id: p.id,
+            organizationId: p.organization_id,
+            childId: p.child_id,
+            fullName: p.full_name || p.name || 'Authorized Pickup',
+            relationship: p.relationship,
+            phone: p.phone,
+            pinCode: '••••',
+            qrToken: p.qr_token,
+            isActive: p.is_active,
+          }));
+        }
+      }
+
+      const hydrated = mapSupabaseChildRow(
+        childRes.data as SupabaseChildRow,
+        Array.from(guardianIds),
+        state.children.length
+      );
+
+      set((curr) => {
+        const exists = curr.children.some((c) => c.id === hydrated.id);
+        const nextChildren = exists
+          ? curr.children.map((c) => (c.id === hydrated.id ? hydrated : c))
+          : [...curr.children, hydrated];
+        const nextPickups = mappedPickups
+          ? [
+              ...curr.pickups.filter((p) => p.childId !== hydrated.id),
+              ...mappedPickups,
+            ]
+          : curr.pickups;
+        return {
+          children: nextChildren,
+          pickups: nextPickups,
+          workspaceLoadError: null,
+        };
+      });
+
+      return { child: hydrated, error: null };
+    } catch (err) {
+      return {
+        child: localMatch,
+        error: err instanceof Error ? err.message : 'Unable to load child profile.',
       };
-      return { children: [...state.children, next] };
-    }),
+    }
+  },
 
   importChildrenCsv: (csvText, defaultClassroomId) => {
     const state = get();
     if (!guardRoleAction(state.currentUser, 'import_children')) return 0;
+    const centerId = resolveActiveCenterId(state);
     const lines = csvText
       .split(/\r?\n/)
       .map((l) => l.trim())
@@ -470,8 +819,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       const [firstName, lastName, dob = '2024-01-15', allergiesRaw = ''] = parts;
       newChildren.push({
         id: `csv-child-${Date.now()}-${i}`,
-        organizationId: state.organization.id,
-        siteId: state.sites[0].id,
+        organizationId: centerId,
+        centerId,
+        siteId: state.sites[0]?.id ?? 'site-default',
         classroomId: defaultClassroomId,
         firstName,
         lastName,
@@ -491,7 +841,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         auditLogs: [
           {
             id: `aud-${Date.now()}`,
-            organizationId: state.organization.id,
+            organizationId: centerId,
             actorName: state.currentUser?.fullName ?? 'Director',
             action: 'children.csv_imported',
             targetTable: 'children',
@@ -512,12 +862,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (state.currentUser && (!targetChild || !canAccessChild(state.currentUser, targetChild))) {
         return state;
       }
+      const centerId = resolveActiveCenterId(state);
       return {
         pickups: [
           ...state.pickups,
           {
             id: `pk-${Date.now()}`,
-            organizationId: state.organization.id,
+            organizationId: centerId,
             childId: input.childId,
             fullName: input.fullName.trim(),
             relationship: input.relationship.trim(),
@@ -687,6 +1038,223 @@ export const useAppStore = create<AppState>((set, get) => ({
       isOnline: state.isOnline,
       runSync: () => get().syncOfflineQueue(),
     });
+
+    if (!isSupabaseConfigured || !state.currentUser || !state.isOnline) {
+      return;
+    }
+
+    const centerId = resolveActiveCenterId(state);
+    if (!isUuid(centerId)) {
+      return;
+    }
+
+    const childrenTable = supabase.from('children');
+    if (!hasCallableMethod(childrenTable, 'select') || !(await hasActiveSupabaseSession())) {
+      return;
+    }
+
+    set({ workspaceLoading: true, workspaceLoadError: null });
+    try {
+      const [childrenRes, classroomsRes, sitesRes, guardiansRes, childGuardiansRes, pickupsRes] =
+        await Promise.all([
+          supabase
+            .from('children')
+            .select(
+              'id, organization_id, center_id, site_id, classroom_id, first_name, last_name, name, dob, date_of_birth, allergies, medical_notes, emergency_contacts, enrollment_status'
+            )
+            .or(`organization_id.eq.${centerId},center_id.eq.${centerId}`),
+          hasCallableMethod(supabase.from('classrooms'), 'select')
+            ? supabase
+                .from('classrooms')
+                .select(
+                  'id, organization_id, center_id, site_id, name, age_group, target_ratio_children, target_ratio_staff, capacity, color_token'
+                )
+                .or(`organization_id.eq.${centerId},center_id.eq.${centerId}`)
+            : Promise.resolve({ data: null, error: null }),
+          hasCallableMethod(supabase.from('sites'), 'select')
+            ? supabase
+                .from('sites')
+                .select('id, organization_id, name, address, phone, license_number')
+                .eq('organization_id', centerId)
+            : Promise.resolve({ data: null, error: null }),
+          hasCallableMethod(supabase.from('guardians'), 'select')
+            ? supabase
+                .from('guardians')
+                .select('child_id, user_id')
+                .eq('organization_id', centerId)
+            : Promise.resolve({ data: null, error: null }),
+          hasCallableMethod(supabase.from('child_guardians'), 'select')
+            ? supabase.from('child_guardians').select('child_id, parent_id')
+            : Promise.resolve({ data: null, error: null }),
+          hasCallableMethod(supabase.from('authorized_pickups'), 'select')
+            ? supabase
+                .from('authorized_pickups')
+                .select('id, organization_id, child_id, full_name, name, relationship, phone, qr_token, is_active')
+                .eq('organization_id', centerId)
+            : Promise.resolve({ data: null, error: null }),
+        ]);
+
+      if (childrenRes.error) {
+        set({
+          workspaceLoading: false,
+          workspaceLoadError: childrenRes.error.message || 'Unable to load center children.',
+        });
+        return;
+      }
+
+      const guardiansByChild = new Map<string, Set<string>>();
+      if (!guardiansRes.error && Array.isArray(guardiansRes.data)) {
+        for (const g of guardiansRes.data as { child_id: string; user_id: string }[]) {
+          if (!guardiansByChild.has(g.child_id)) guardiansByChild.set(g.child_id, new Set());
+          guardiansByChild.get(g.child_id)!.add(g.user_id);
+        }
+      }
+      if (!childGuardiansRes.error && Array.isArray(childGuardiansRes.data)) {
+        for (const cg of childGuardiansRes.data as { child_id: string; parent_id: string }[]) {
+          if (!guardiansByChild.has(cg.child_id)) guardiansByChild.set(cg.child_id, new Set());
+          guardiansByChild.get(cg.child_id)!.add(cg.parent_id);
+        }
+      }
+
+      const fetchedChildren = Array.isArray(childrenRes.data)
+        ? (childrenRes.data as SupabaseChildRow[]).map((row, idx) =>
+            mapSupabaseChildRow(
+              row,
+              Array.from(guardiansByChild.get(row.id) ?? []),
+              idx
+            )
+          )
+        : [];
+
+      const fetchedClassrooms: Classroom[] | null =
+        !classroomsRes.error && Array.isArray(classroomsRes.data)
+          ? (
+              classroomsRes.data as {
+                id: string;
+                organization_id: string | null;
+                center_id: string | null;
+                site_id: string;
+                name: string;
+                age_group: string;
+                target_ratio_children: number;
+                target_ratio_staff: number;
+                capacity: number;
+                color_token: string;
+              }[]
+            ).map((room) => {
+              const roomCenterId = (room.center_id ?? room.organization_id ?? centerId).trim();
+              const ageGroup: Classroom['ageGroup'] =
+                room.age_group === 'infant' ||
+                room.age_group === 'toddler' ||
+                room.age_group === 'preschool' ||
+                room.age_group === 'after_school'
+                  ? room.age_group
+                  : 'preschool';
+              const colorToken: Classroom['colorToken'] =
+                room.color_token === 'coral' ||
+                room.color_token === 'aqua' ||
+                room.color_token === 'violet' ||
+                room.color_token === 'sun'
+                  ? room.color_token
+                  : 'violet';
+              return {
+                id: room.id,
+                organizationId: roomCenterId,
+                centerId: roomCenterId,
+                siteId: room.site_id,
+                name: room.name,
+                ageGroup,
+                targetRatioChildren: room.target_ratio_children,
+                targetRatioStaff: room.target_ratio_staff,
+                capacity: room.capacity,
+                colorToken,
+                activeStaffCount: 1,
+              };
+            })
+          : null;
+
+      const fetchedSites: Site[] | null =
+        !sitesRes.error && Array.isArray(sitesRes.data)
+          ? (sitesRes.data as {
+              id: string;
+              organization_id: string;
+              name: string;
+              address: string | null;
+              phone: string | null;
+              license_number: string | null;
+            }[]).map((site) => ({
+              id: site.id,
+              organizationId: site.organization_id,
+              name: site.name,
+              address: site.address,
+              phone: site.phone,
+              licenseNumber: site.license_number,
+            }))
+          : null;
+
+      const fetchedPickups: AuthorizedPickup[] | null =
+        !pickupsRes.error && Array.isArray(pickupsRes.data)
+          ? (pickupsRes.data as {
+              id: string;
+              organization_id: string;
+              child_id: string;
+              full_name: string | null;
+              name: string | null;
+              relationship: string;
+              phone: string;
+              qr_token: string;
+              is_active: boolean;
+            }[]).map((p) => ({
+              id: p.id,
+              organizationId: p.organization_id,
+              childId: p.child_id,
+              fullName: p.full_name || p.name || 'Authorized Pickup',
+              relationship: p.relationship,
+              phone: p.phone,
+              pinCode: '••••',
+              qrToken: p.qr_token,
+              isActive: p.is_active,
+            }))
+          : null;
+
+      set((curr) => {
+        const fetchedChildIds = new Set(fetchedChildren.map((c) => c.id));
+        const localOnlySameCenterChildren = curr.children.filter(
+          (c) =>
+            !isUuid(c.id) &&
+            (c.centerId ?? c.organizationId) === centerId &&
+            !fetchedChildIds.has(c.id)
+        );
+        const mergedChildren = [...fetchedChildren, ...localOnlySameCenterChildren];
+
+        const mergedClassrooms = fetchedClassrooms
+          ? [
+              ...fetchedClassrooms,
+              ...curr.classrooms.filter(
+                (r) =>
+                  !isUuid(r.id) &&
+                  (r.centerId ?? r.organizationId) === centerId &&
+                  !fetchedClassrooms.some((fr) => fr.id === r.id)
+              ),
+            ]
+          : curr.classrooms;
+
+        return {
+          sites: fetchedSites && fetchedSites.length > 0 ? fetchedSites : curr.sites,
+          classrooms: mergedClassrooms,
+          children: mergedChildren,
+          pickups: fetchedPickups ?? curr.pickups,
+          workspaceLoading: false,
+          workspaceLoadError: null,
+        };
+      });
+    } catch (err) {
+      set({
+        workspaceLoading: false,
+        workspaceLoadError:
+          err instanceof Error ? err.message : 'Unable to load workspace records.',
+      });
+    }
   },
 
   resolveSyncConflict: (mutationId, resolution) => {

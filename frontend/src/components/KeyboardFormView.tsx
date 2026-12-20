@@ -1,17 +1,16 @@
 import React from 'react';
 
-import { KeyboardAwareScreen, type KeyboardAwareScreenProps } from './KeyboardAwareScreen';
+import { KeyboardScreen, type KeyboardScreenProps } from './KeyboardScreen';
 
-export type KeyboardFormViewProps = KeyboardAwareScreenProps;
+export type KeyboardFormViewProps = KeyboardScreenProps;
 
 /**
- * Shared responsive, keyboard-aware scrollable form wrapper for Android & iOS.
- * Delegates to KeyboardAwareScreen so all forms share the same keyboard avoidance,
- * interactive dismissal, and scroll-to-focused-field behavior.
+ * Delegates to KeyboardScreen so all forms share identical keyboard avoidance,
+ * safe scroll clearance, and iOS/Android interaction semantics.
  */
 export function KeyboardFormView({
   transparentSurface = true,
   ...props
 }: KeyboardFormViewProps) {
-  return <KeyboardAwareScreen transparentSurface={transparentSurface} {...props} />;
+  return <KeyboardScreen transparentSurface={transparentSurface} {...props} />;
 }

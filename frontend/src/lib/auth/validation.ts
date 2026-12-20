@@ -290,17 +290,32 @@ export function extractAuthErrorDetails(err: unknown): RawAuthErrorDetails {
   }
 
   const record = err as Record<string, unknown>;
+  const nestedOriginal =
+    record.originalError && typeof record.originalError === 'object'
+      ? (record.originalError as Record<string, unknown>)
+      : null;
   const name =
     typeof record.name === 'string' && record.name.trim()
       ? record.name.trim()
       : err instanceof Error
         ? err.constructor.name || 'Error'
         : 'AuthError';
-  const rawCode = record.code ?? record.error_code ?? record.errorCode;
+  const rawCode =
+    record.code ??
+    record.error_code ??
+    record.errorCode ??
+    nestedOriginal?.code ??
+    nestedOriginal?.error_code ??
+    nestedOriginal?.errorCode;
   const code = rawCode != null ? String(rawCode).trim() : '';
-  const rawStatus = record.status ?? record.statusCode;
+  const rawStatus = record.status ?? record.statusCode ?? nestedOriginal?.status ?? nestedOriginal?.statusCode;
   const status = rawStatus != null ? String(rawStatus).trim() : '';
-  const rawMessage = record.message ?? record.error_description ?? record.error;
+  const rawMessage =
+    record.message ??
+    record.error_description ??
+    record.error ??
+    nestedOriginal?.message ??
+    nestedOriginal?.error_description;
   const message =
     typeof rawMessage === 'string'
       ? rawMessage.trim()
@@ -446,11 +461,24 @@ export function mapAuthError(err: unknown, isOnline = true): string {
   if (
     lower.includes('unacceptable audience') ||
     lower.includes('invalid_client') ||
-    lower.includes('client_id')
+    code === 'invalid_client' ||
+    /\boauth.*client_id\b|\bmissing\s+client_id\b|\binvalid\s+client_id\b/i.test(lower)
   ) {
     return 'OAuth client ID mismatch between this app build and Supabase Auth settings.';
   }
-  if (lower.includes('nonce')) {
+  if (
+    lower.includes('passed nonce and nonce in id_token') ||
+    lower.includes('should either both exist or not')
+  ) {
+    return 'Sign-in nonce verification failed because Supabase expects the Google "Skip nonce checks" setting to match this app build.';
+  }
+  if (
+    code === 'invalid_nonce' ||
+    code === 'nonce_mismatch' ||
+    /\bnonces?\s*(?:mismatch|verification\s+failed|invalid|missing)\b|\b(?:invalid|missing|mismatched)\s+nonce\b/i.test(
+      lower
+    )
+  ) {
     return 'Sign-in nonce verification failed. Please try again.';
   }
   if (lower.includes('developer_error')) {
@@ -458,12 +486,14 @@ export function mapAuthError(err: unknown, isOnline = true): string {
   }
   if (
     lower.includes('authorizationerror') ||
+    lower.includes('asauthorization') ||
     lower.includes('err_request_unknown') ||
     lower.includes('err_request_failed') ||
     lower.includes('err_request_not_handled') ||
     lower.includes('err_invalid_response') ||
     lower.includes('err_not_available') ||
-    /\b1000\b/.test(lower)
+    code === '1000' ||
+    (/\b1000\b/.test(lower) && lower.includes('apple'))
   ) {
     return 'Sign in with Apple failed at the iOS system level. Verify Sign in with Apple capability and provisioning profile.';
   }
@@ -472,14 +502,19 @@ export function mapAuthError(err: unknown, isOnline = true): string {
   }
   if (
     lower.includes('network') ||
-    lower.includes('fetch') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror') ||
     lower.includes('offline') ||
-    lower.includes('timeout') ||
+    /\btimeout\b|\btimed out\b/i.test(lower) ||
     lower.includes('play services')
   ) {
     return 'Unable to reach TinyOs servers. Check your internet connection and try again.';
   }
-  if (lower.includes('not configured') || lower.includes('google_web_client_id')) {
+  if (
+    lower.includes('not configured') ||
+    lower.includes('google_web_client_id') ||
+    lower.includes('google_ios_client_id')
+  ) {
     return 'Sign-in configuration is incomplete for this build. Check your environment settings.';
   }
   if (

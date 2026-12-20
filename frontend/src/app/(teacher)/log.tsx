@@ -17,6 +17,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { ScreenShell } from '@/components/ScreenShell';
 import {
   CloudBadge,
@@ -24,8 +25,6 @@ import {
   FontFamilies,
   GlassButton,
   GlassCard,
-  GlassInput,
-  type GlassInputHandle,
   HorizontalChipScroller,
   Radii,
   useTheme,
@@ -83,8 +82,8 @@ export default function TeacherLogScreen() {
   const [titleError, setTitleError] = useState<string | null>(null);
   const [mediaUri, setMediaUri] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const titleRef = useRef<GlassInputHandle>(null);
-  const notesRef = useRef<GlassInputHandle>(null);
+  const titleRef = useRef<FormInputHandle>(null);
+  const notesRef = useRef<FormInputHandle>(null);
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -297,8 +296,9 @@ export default function TeacherLogScreen() {
 
       {/* Details + Media */}
       <GlassCard elevated style={styles.formCard}>
-        <GlassInput
+        <FormInput
           ref={titleRef}
+          preset="text"
           name="observation-headline"
           label="Headline"
           value={title}
@@ -306,20 +306,16 @@ export default function TeacherLogScreen() {
             setTitle(next);
             setTitleError(null);
           }}
-          autoCapitalize="sentences"
-          returnKeyType="next"
-          blurOnSubmit={false}
-          onSubmitEditing={() => notesRef.current?.focus()}
+          nextFieldRef={notesRef}
           error={titleError ?? undefined}
         />
-        <GlassInput
+        <FormInput
           ref={notesRef}
+          preset="multiline"
           name="observation-notes"
           label="Observation Notes"
           value={notes}
           onChangeText={setNotes}
-          multiline
-          autoCapitalize="sentences"
           placeholder="Noticed calm focus at the painting easel and kind turn-taking…"
         />
 

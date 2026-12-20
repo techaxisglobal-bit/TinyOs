@@ -20,6 +20,7 @@ import { useTheme } from '../theme/useTheme';
 import { FontFamilies } from '../tokens';
 import { GlassButton } from './GlassButton';
 import { GlassCard } from './GlassCard';
+import { LedgerAmount } from './LedgerAmount';
 
 export interface PaymentRippleProps {
   payment: Payment | null;
@@ -66,8 +67,6 @@ export function PaymentRipple({ payment, invoiceNumber, onClose }: PaymentRipple
 
   if (!payment) return null;
 
-  const formattedAmount = `$${(payment.amountCents / 100).toFixed(2)}`;
-
   return (
     <Modal
       visible={Boolean(payment)}
@@ -113,9 +112,12 @@ export function PaymentRipple({ payment, invoiceNumber, onClose }: PaymentRipple
               <Text style={[styles.title, { color: colors.textPrimary }]}>
                 {t('billing.paymentSuccessTitle')}
               </Text>
-              <Text style={[styles.amount, { color: colors.brandPrimaryText }]}>
-                {formattedAmount}
-              </Text>
+              <LedgerAmount
+                testID="payment-ripple-amount"
+                amountCents={payment.amountCents}
+                entryType="payment"
+                style={styles.amount}
+              />
               <Text style={[styles.meta, { color: colors.textSecondary }]}>
                 {t('billing.receiptNumber', { number: payment.receiptNumber })}
               </Text>

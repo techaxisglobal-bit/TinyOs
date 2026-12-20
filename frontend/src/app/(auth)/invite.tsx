@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { Share, StyleSheet, Text, View } from 'react-native';
 import type { z } from 'zod';
 
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { AuthDebugPanel, RawAuthErrorDetailsBox } from '@/components/auth/AuthDebugPanel';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { PasswordStrengthMeter } from '@/components/auth/PasswordStrengthMeter';
@@ -16,8 +17,6 @@ import {
   FontFamilies,
   GlassButton,
   GlassCard,
-  GlassInput,
-  type GlassInputHandle,
   SkeletonShimmer,
   useTheme,
 } from '@/design-system';
@@ -44,12 +43,12 @@ export default function InviteRedeemScreen() {
   const [preview, setPreview] = useState<InviteLookupResult | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
 
-  const codeRef = useRef<GlassInputHandle>(null);
-  const fullNameRef = useRef<GlassInputHandle>(null);
-  const emailRef = useRef<GlassInputHandle>(null);
-  const passwordRef = useRef<GlassInputHandle>(null);
-  const confirmPasswordRef = useRef<GlassInputHandle>(null);
-  const childConfirmRef = useRef<GlassInputHandle>(null);
+  const codeRef = useRef<FormInputHandle>(null);
+  const fullNameRef = useRef<FormInputHandle>(null);
+  const emailRef = useRef<FormInputHandle>(null);
+  const passwordRef = useRef<FormInputHandle>(null);
+  const confirmPasswordRef = useRef<FormInputHandle>(null);
+  const childConfirmRef = useRef<FormInputHandle>(null);
 
   const {
     control,
@@ -224,8 +223,9 @@ export default function InviteRedeemScreen() {
             </Text>
           </View>
 
-          <GlassInput
+          <FormInput
             ref={codeRef}
+            preset="inviteCode"
             name="invite-code"
             testID="invite-code-input"
             label="Invite Code or Link"
@@ -234,10 +234,6 @@ export default function InviteRedeemScreen() {
               setCodeInput(text);
               setJoinError(null);
             }}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            autoComplete="off"
-            textContentType="none"
             returnKeyType="go"
             onSubmitEditing={() => {
               void verifyCode(codeInput);
@@ -333,19 +329,15 @@ export default function InviteRedeemScreen() {
               control={control}
               name="fullName"
               render={({ field: { onChange, value } }) => (
-                <GlassInput
+                <FormInput
                   ref={fullNameRef}
+                  preset="name"
                   name="invite-fullname"
                   testID="invite-fullname-input"
                   label={t('authFlow.fullNameLabel')}
                   value={value}
                   onChangeText={onChange}
-                  autoCapitalize="words"
-                  autoComplete="name"
-                  textContentType="name"
-                  returnKeyType="next"
-                  blurOnSubmit={false}
-                  onSubmitEditing={() => emailRef.current?.focus()}
+                  nextFieldRef={emailRef}
                   placeholder="Your full name"
                   error={errors.fullName?.message}
                 />
@@ -356,21 +348,15 @@ export default function InviteRedeemScreen() {
               control={control}
               name="email"
               render={({ field: { onChange, value } }) => (
-                <GlassInput
+                <FormInput
                   ref={emailRef}
+                  preset="email"
                   name="invite-email"
                   testID="invite-email-input"
                   label={t('auth.emailLabel')}
                   value={value}
                   onChangeText={onChange}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  autoComplete="email"
-                  textContentType="emailAddress"
-                  returnKeyType="next"
-                  blurOnSubmit={false}
-                  onSubmitEditing={() => passwordRef.current?.focus()}
+                  nextFieldRef={passwordRef}
                   placeholder="you@example.com"
                   error={errors.email?.message}
                 />
@@ -381,24 +367,15 @@ export default function InviteRedeemScreen() {
               control={control}
               name="password"
               render={({ field: { onChange, value } }) => (
-                <GlassInput
+                <FormInput
                   ref={passwordRef}
+                  preset="newPassword"
                   name="invite-password"
                   testID="invite-password-input"
                   label={t('auth.passwordLabel')}
                   value={value}
                   onChangeText={onChange}
-                  secureTextEntry
-                  showPasswordToggle
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  autoComplete="new-password"
-                  textContentType="newPassword"
-                  returnKeyType="next"
-                  blurOnSubmit={false}
-                  onSubmitEditing={() => {
-                    confirmPasswordRef.current?.focus();
-                  }}
+                  nextFieldRef={confirmPasswordRef}
                   placeholder="At least 8 characters with a letter and number"
                   error={errors.password?.message}
                 />
@@ -411,25 +388,19 @@ export default function InviteRedeemScreen() {
               control={control}
               name="confirmPassword"
               render={({ field: { onChange, value } }) => (
-                <GlassInput
+                <FormInput
                   ref={confirmPasswordRef}
+                  preset="confirmPassword"
                   name="invite-confirm-password"
                   testID="invite-confirm-password-input"
                   label={t('auth.confirmPasswordLabel')}
                   value={value ?? ''}
                   onChangeText={onChange}
-                  secureTextEntry
-                  showPasswordToggle
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  autoComplete="new-password"
-                  textContentType="newPassword"
+                  nextFieldRef={preview.requiresChildConfirmation ? childConfirmRef : undefined}
                   returnKeyType={preview.requiresChildConfirmation ? 'next' : 'done'}
                   blurOnSubmit={!preview.requiresChildConfirmation}
                   onSubmitEditing={() => {
-                    if (preview.requiresChildConfirmation) {
-                      childConfirmRef.current?.focus();
-                    } else {
+                    if (!preview.requiresChildConfirmation) {
                       void handleSubmit(onCreateAccount)();
                     }
                   }}
@@ -444,16 +415,14 @@ export default function InviteRedeemScreen() {
                 control={control}
                 name="childNameConfirmation"
                 render={({ field: { onChange, value } }) => (
-                  <GlassInput
+                  <FormInput
                     ref={childConfirmRef}
+                    preset="givenName"
                     name="invite-child-confirm"
                     testID="invite-child-confirm-input"
                     label={t('authFlow.confirmChildLabel')}
                     value={value}
                     onChangeText={onChange}
-                    autoCapitalize="words"
-                    autoComplete="given-name"
-                    textContentType="givenName"
                     returnKeyType="done"
                     onSubmitEditing={() => {
                       void handleSubmit(onCreateAccount)();

@@ -2,8 +2,9 @@ import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
-import { FontFamilies, GlassButton, GlassCard, GlassInput, type GlassInputHandle, Radii, useTheme } from '@/design-system';
+import { FontFamilies, GlassButton, GlassCard, Radii, useTheme } from '@/design-system';
 import { wizardClassroomSchema } from '@/lib/auth/validation';
 import { haptics } from '@/lib/haptics';
 import type { Classroom } from '@/lib/types/domain';
@@ -33,10 +34,10 @@ export default function AdminWizardScreen() {
   const [staffEmailError, setStaffEmailError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const classroomNameRef = useRef<GlassInputHandle>(null);
-  const capacityRef = useRef<GlassInputHandle>(null);
-  const ratioRef = useRef<GlassInputHandle>(null);
-  const staffEmailRef = useRef<GlassInputHandle>(null);
+  const classroomNameRef = useRef<FormInputHandle>(null);
+  const capacityRef = useRef<FormInputHandle>(null);
+  const ratioRef = useRef<FormInputHandle>(null);
+  const staffEmailRef = useRef<FormInputHandle>(null);
 
   const handleBack = () => {
     setClassroomNameError(null);
@@ -122,8 +123,11 @@ export default function AdminWizardScreen() {
     >
       {step === 1 ? (
         <GlassCard elevated style={styles.card}>
-          <GlassInput
+          <FormInput
             ref={classroomNameRef}
+            preset="text"
+            autoCapitalize="words"
+            autoComplete="off"
             name="wizard-room-name"
             testID="wizard-room-name-input"
             label="First Classroom Name"
@@ -132,8 +136,6 @@ export default function AdminWizardScreen() {
               setClassroomName(next);
               setClassroomNameError(null);
             }}
-            autoCapitalize="words"
-            autoComplete="off"
             returnKeyType="next"
             onSubmitEditing={nextFromStep1}
             placeholder="Seedlings, Sprouts, Sunbeam Room…"
@@ -179,8 +181,9 @@ export default function AdminWizardScreen() {
 
       {step === 2 ? (
         <GlassCard elevated style={styles.card}>
-          <GlassInput
+          <FormInput
             ref={capacityRef}
+            preset="numeric"
             name="wizard-capacity"
             testID="wizard-capacity-input"
             label="Maximum Room Capacity"
@@ -189,15 +192,13 @@ export default function AdminWizardScreen() {
               setCapacity(next);
               setCapacityError(null);
             }}
-            keyboardType="number-pad"
-            returnKeyType="next"
-            blurOnSubmit={false}
-            onSubmitEditing={() => ratioRef.current?.focus()}
+            nextFieldRef={ratioRef}
             placeholder="12"
             error={capacityError ?? undefined}
           />
-          <GlassInput
+          <FormInput
             ref={ratioRef}
+            preset="numeric"
             name="wizard-ratio"
             testID="wizard-ratio-input"
             label="Children per Staff Member (Ratio)"
@@ -206,7 +207,6 @@ export default function AdminWizardScreen() {
               setRatio(next);
               setRatioError(null);
             }}
-            keyboardType="number-pad"
             returnKeyType="done"
             onSubmitEditing={nextFromStep2}
             placeholder="6"
@@ -219,8 +219,9 @@ export default function AdminWizardScreen() {
 
       {step === 3 ? (
         <GlassCard elevated style={styles.card}>
-          <GlassInput
+          <FormInput
             ref={staffEmailRef}
+            preset="email"
             name="wizard-staff-email"
             testID="wizard-staff-email-input"
             label="Lead Teacher Email (Optional)"
@@ -229,11 +230,6 @@ export default function AdminWizardScreen() {
               setStaffEmail(next);
               setStaffEmailError(null);
             }}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoComplete="email"
-            textContentType="emailAddress"
             returnKeyType="done"
             onSubmitEditing={() => {
               void finishWizard(false);

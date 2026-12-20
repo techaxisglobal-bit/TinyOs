@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import type { z } from 'zod';
 
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { AuthDebugPanel, RawAuthErrorDetailsBox } from '@/components/auth/AuthDebugPanel';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { LegalLinksRow } from '@/components/auth/LegalLinksRow';
@@ -16,8 +17,6 @@ import {
   FontFamilies,
   GlassButton,
   GlassCard,
-  GlassInput,
-  type GlassInputHandle,
   useTheme,
 } from '@/design-system';
 import { useAuth } from '@/hooks/useAuth';
@@ -44,11 +43,11 @@ export default function SignUpScreen() {
   const [formError, setFormError] = useState<string | null>(null);
   const isBusy = submitting || authLoading;
 
-  const fullNameRef = useRef<GlassInputHandle>(null);
-  const emailRef = useRef<GlassInputHandle>(null);
-  const passwordRef = useRef<GlassInputHandle>(null);
-  const confirmPasswordRef = useRef<GlassInputHandle>(null);
-  const roleExtraRef = useRef<GlassInputHandle>(null);
+  const fullNameRef = useRef<FormInputHandle>(null);
+  const emailRef = useRef<FormInputHandle>(null);
+  const passwordRef = useRef<FormInputHandle>(null);
+  const confirmPasswordRef = useRef<FormInputHandle>(null);
+  const roleExtraRef = useRef<FormInputHandle>(null);
 
   const {
     control,
@@ -128,19 +127,15 @@ export default function SignUpScreen() {
           control={control}
           name="fullName"
           render={({ field: { onChange, value } }) => (
-            <GlassInput
+            <FormInput
               ref={fullNameRef}
+              preset="name"
               name="signup-fullname"
               testID="signup-fullname-input"
               label={t('authFlow.fullNameLabel')}
               value={value}
               onChangeText={onChange}
-              autoCapitalize="words"
-              autoComplete="name"
-              textContentType="name"
-              returnKeyType="next"
-              blurOnSubmit={false}
-              onSubmitEditing={() => emailRef.current?.focus()}
+              nextFieldRef={emailRef}
               placeholder="Maya Patel"
               error={errors.fullName?.message}
             />
@@ -151,21 +146,15 @@ export default function SignUpScreen() {
           control={control}
           name="email"
           render={({ field: { onChange, value } }) => (
-            <GlassInput
+            <FormInput
               ref={emailRef}
+              preset="email"
               name="signup-email"
               testID="signup-email-input"
               label={t('auth.emailLabel')}
               value={value}
               onChangeText={onChange}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="email"
-              textContentType="emailAddress"
-              returnKeyType="next"
-              blurOnSubmit={false}
-              onSubmitEditing={() => passwordRef.current?.focus()}
+              nextFieldRef={passwordRef}
               placeholder="you@example.com"
               error={errors.email?.message}
             />
@@ -176,22 +165,15 @@ export default function SignUpScreen() {
           control={control}
           name="password"
           render={({ field: { onChange, value } }) => (
-            <GlassInput
+            <FormInput
               ref={passwordRef}
+              preset="newPassword"
               name="signup-password"
               testID="signup-password-input"
               label={t('auth.passwordLabel')}
               value={value}
               onChangeText={onChange}
-              secureTextEntry
-              showPasswordToggle
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="new-password"
-              textContentType="newPassword"
-              returnKeyType="next"
-              blurOnSubmit={false}
-              onSubmitEditing={() => confirmPasswordRef.current?.focus()}
+              nextFieldRef={confirmPasswordRef}
               placeholder="8+ characters with a letter and number"
               error={errors.password?.message}
             />
@@ -204,26 +186,20 @@ export default function SignUpScreen() {
           control={control}
           name="confirmPassword"
           render={({ field: { onChange, value } }) => (
-            <GlassInput
+            <FormInput
               ref={confirmPasswordRef}
+              preset="confirmPassword"
               name="signup-confirm-password"
               testID="signup-confirm-password-input"
               label={t('auth.confirmPasswordLabel')}
               value={value}
               onChangeText={onChange}
-              secureTextEntry
-              showPasswordToggle
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="new-password"
-              textContentType="newPassword"
+              nextFieldRef={accountType === 'parent' ? undefined : roleExtraRef}
               returnKeyType={accountType === 'parent' ? 'done' : 'next'}
               blurOnSubmit={accountType === 'parent'}
               onSubmitEditing={() => {
                 if (accountType === 'parent') {
                   void handleSubmit(onSubmit)();
-                } else {
-                  roleExtraRef.current?.focus();
                 }
               }}
               placeholder="Re-enter your password"
@@ -237,17 +213,14 @@ export default function SignUpScreen() {
             control={control}
             name="inviteCode"
             render={({ field: { onChange, value } }) => (
-              <GlassInput
+              <FormInput
                 ref={roleExtraRef}
+                preset="inviteCode"
                 name="signup-invite-code"
                 testID="signup-invite-input"
                 label="Center Invite Code"
                 value={value ?? ''}
                 onChangeText={onChange}
-                autoCapitalize="characters"
-                autoCorrect={false}
-                autoComplete="off"
-                textContentType="none"
                 returnKeyType="done"
                 onSubmitEditing={() => {
                   void handleSubmit(onSubmit)();
@@ -265,16 +238,14 @@ export default function SignUpScreen() {
             control={control}
             name="centerName"
             render={({ field: { onChange, value } }) => (
-              <GlassInput
+              <FormInput
                 ref={roleExtraRef}
+                preset="organization"
                 name="signup-center-name"
                 testID="signup-center-input"
                 label={t('authFlow.centerNameLabel')}
                 value={value ?? ''}
                 onChangeText={onChange}
-                autoCapitalize="words"
-                autoComplete="organization"
-                textContentType="organizationName"
                 returnKeyType="done"
                 onSubmitEditing={() => {
                   void handleSubmit(onSubmit)();

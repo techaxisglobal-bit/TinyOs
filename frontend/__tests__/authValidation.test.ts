@@ -172,6 +172,27 @@ describe('Auth Validation, Invite Normalization & Friendly Error Mapping', () =>
       mapAuthError({ message: 'Apple sign-in did not return an identity token.' }).toLowerCase()
     ).toContain('did not return an identity token');
 
+    // Nonce errors match real OIDC nonce failures cleanly, and unrelated errors are never mislabeled
+    expect(
+      mapAuthError({
+        name: 'AuthApiError',
+        status: 400,
+        message: 'Passed nonce and nonce in id_token should either both exist or not',
+      })
+    ).toContain('Skip nonce checks');
+    expect(mapAuthError({ message: 'Nonces mismatch' })).toContain(
+      'Sign-in nonce verification failed'
+    );
+    expect(
+      mapAuthError({ message: 'Unexpected helper error in debug_nonce_flag handler' })
+    ).toBe('Unable to complete authentication right now. Please try again.');
+    expect(mapAuthError({ message: 'Query returned limit 1000 rows' })).toBe(
+      'Unable to complete authentication right now. Please try again.'
+    );
+    expect(mapAuthError({ message: 'Failed to refetch role metadata from edge' })).toBe(
+      'Unable to complete authentication right now. Please try again.'
+    );
+
     const extracted = extractAuthErrorDetails({
       name: 'AuthApiError',
       code: 'validation_failed',

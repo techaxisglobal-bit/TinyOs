@@ -3,6 +3,7 @@ import { Check, Plus, Search, Shield, Upload, UserMinus, UserPlus } from 'lucide
 import React, { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Switch, Text, View, type ListRenderItem } from 'react-native';
 
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { KeyboardModal } from '@/components/KeyboardModal';
 import { ScreenListShell } from '@/components/ScreenShell';
 import {
@@ -14,12 +15,11 @@ import {
   FontFamilies,
   GlassButton,
   GlassCard,
-  GlassInput,
-  type GlassInputHandle,
   HorizontalChipScroller,
   useTheme,
 } from '@/design-system';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { canAccessChild } from '@/lib/auth/rbac';
 import { haptics } from '@/lib/haptics';
 import type { Child, ManagedUserRecord } from '@/lib/types/domain';
 import { useAppStore } from '@/stores/appStore';
@@ -198,6 +198,7 @@ const DirectoryUserCard = memo(function DirectoryUserCard({
 export default function OwnerUsersScreen() {
   const { colors } = useTheme();
 
+  const currentUser = useAppStore((s) => s.currentUser);
   const managedUsers = useAppStore((s) => s.managedUsers);
   const children = useAppStore((s) => s.children);
   const classrooms = useAppStore((s) => s.classrooms);
@@ -219,10 +220,10 @@ export default function OwnerUsersScreen() {
   const [newRole, setNewRole] = useState<ManagedUserRecord['role']>('parent');
   const [newRoom, setNewRoom] = useState('Saplings');
   const [nameError, setNameError] = useState<string | null>(null);
-  const searchRef = useRef<GlassInputHandle>(null);
-  const nameRef = useRef<GlassInputHandle>(null);
-  const emailRef = useRef<GlassInputHandle>(null);
-  const roomRef = useRef<GlassInputHandle>(null);
+  const searchRef = useRef<FormInputHandle>(null);
+  const nameRef = useRef<FormInputHandle>(null);
+  const emailRef = useRef<FormInputHandle>(null);
+  const roomRef = useRef<FormInputHandle>(null);
 
   const q = useMemo(() => debouncedSearch.trim().toLowerCase(), [debouncedSearch]);
 
@@ -247,12 +248,18 @@ export default function OwnerUsersScreen() {
     });
   }, [managedUsers, q, segment, statusFilter]);
 
+  const accessibleChildren = useMemo(
+    () =>
+      children.filter((c) => (currentUser ? canAccessChild(currentUser, c) : true)),
+    [children, currentUser]
+  );
+
   const filteredChildren = useMemo(() => {
-    return children.filter((c) => {
+    return accessibleChildren.filter((c) => {
       const name = `${c.firstName} ${c.lastName}`.toLowerCase();
       return !q || name.includes(q);
     });
-  }, [children, q]);
+  }, [accessibleChildren, q]);
 
   const toggleSelect = useCallback((id: string) => {
     haptics.selection();
@@ -347,14 +354,15 @@ export default function OwnerUsersScreen() {
           items={[
             { key: 'parents', label: 'Parents' },
             { key: 'teachers', label: 'Teachers' },
-            { key: 'children', label: `Children (${children.length})` },
+            { key: 'children', label: `Children (${accessibleChildren.length})` },
           ]}
           value={segment}
           onChange={handleSegmentChange}
         />
 
-        <GlassInput
+        <FormInput
           ref={searchRef}
+          preset="text"
           name="directory-search"
           label="Search directory"
           value={search}
@@ -411,7 +419,7 @@ export default function OwnerUsersScreen() {
       </View>
     ),
     [
-      children.length,
+      accessibleChildren.length,
       colors.surfaceTintedBlush,
       colors.textMuted,
       colors.textOnViolet,
@@ -500,8 +508,9 @@ export default function OwnerUsersScreen() {
           <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
             {segment === 'children' ? 'Add Child Enrollment' : 'Invite / Add User'}
           </Text>
-          <GlassInput
+          <FormInput
             ref={nameRef}
+            preset="name"
             name="directory-add-fullname"
             label="Full Name"
             value={newName}
@@ -509,38 +518,28 @@ export default function OwnerUsersScreen() {
               setNewName(next);
               setNameError(null);
             }}
-            autoCapitalize="words"
-            autoComplete="name"
-            textContentType="name"
             placeholder={segment === 'children' ? 'Nora Kim' : 'Samira Patel'}
+            nextFieldRef={segment === 'children' ? undefined : emailRef}
             returnKeyType={segment === 'children' ? 'done' : 'next'}
             blurOnSubmit={segment === 'children'}
             onSubmitEditing={() => {
               if (segment === 'children') {
                 handleAddUser();
-              } else {
-                emailRef.current?.focus();
               }
             }}
             error={nameError ?? undefined}
           />
           {segment !== 'children' ? (
             <>
-              <GlassInput
+              <FormInput
                 ref={emailRef}
+                preset="email"
                 name="directory-add-email"
                 label="Email"
                 value={newEmail}
                 onChangeText={setNewEmail}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoComplete="email"
-                textContentType="emailAddress"
                 placeholder="samira@sunnybrook.demo"
-                returnKeyType="next"
-                blurOnSubmit={false}
-                onSubmitEditing={() => roomRef.current?.focus()}
+                nextFieldRef={roomRef}
               />
               <View style={styles.filterRow}>
                 {(['parent', 'teacher', 'director'] as const).map((r) => (
@@ -552,13 +551,14 @@ export default function OwnerUsersScreen() {
                   />
                 ))}
               </View>
-              <GlassInput
+              <FormInput
                 ref={roomRef}
+                preset="text"
+                autoCapitalize="words"
                 name="directory-add-room"
                 label="Assigned Classroom"
                 value={newRoom}
                 onChangeText={setNewRoom}
-                autoCapitalize="words"
                 returnKeyType="done"
                 onSubmitEditing={handleAddUser}
               />

@@ -104,6 +104,33 @@ Deno.serve(async (req) => {
       full_name: fallbackName,
     });
 
+    const mappedProfileRole =
+      invite.role === 'director'
+        ? 'center_admin'
+        : invite.role === 'teacher'
+          ? 'teacher'
+          : 'parent';
+
+    await admin.from('profiles').upsert({
+      id: user.id,
+      organization_id: invite.organization_id,
+      center_id: invite.organization_id,
+      name: fallbackName,
+      full_name: fallbackName,
+      email: user.email ?? invite.email ?? '',
+      role: mappedProfileRole,
+      onboarding_completed: true,
+    });
+
+    await admin.from('center_members').upsert(
+      {
+        user_id: user.id,
+        center_id: invite.organization_id,
+        role: mappedProfileRole,
+      },
+      { onConflict: 'user_id,center_id' }
+    );
+
     await admin.from('roles').upsert(
       {
         organization_id: invite.organization_id,
@@ -126,6 +153,15 @@ Deno.serve(async (req) => {
           can_pickup: true,
         },
         { onConflict: 'user_id,child_id' }
+      );
+      await admin.from('child_guardians').upsert(
+        {
+          child_id: invite.child_id,
+          parent_id: user.id,
+          relationship: 'Parent',
+          is_primary: true,
+        },
+        { onConflict: 'child_id,parent_id' }
       );
     }
 
@@ -153,6 +189,13 @@ Deno.serve(async (req) => {
             is_primary: true,
           },
           { onConflict: 'staff_id,classroom_id' }
+        );
+        await admin.from('teacher_assignments').upsert(
+          {
+            teacher_id: user.id,
+            classroom_id: invite.classroom_id,
+          },
+          { onConflict: 'teacher_id,classroom_id' }
         );
       }
     }

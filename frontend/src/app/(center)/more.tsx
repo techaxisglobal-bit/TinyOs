@@ -4,6 +4,7 @@ import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { KeyboardModal } from '@/components/KeyboardModal';
 import { ScreenListShell } from '@/components/ScreenShell';
 import {
@@ -12,8 +13,6 @@ import {
   FontFamilies,
   GlassButton,
   GlassCard,
-  GlassInput,
-  type GlassInputHandle,
   useTheme,
 } from '@/design-system';
 import { haptics } from '@/lib/haptics';
@@ -37,8 +36,8 @@ export default function OwnerSystemSettingsScreen() {
   const [orgName, setOrgName] = useState(organization.name);
   const [tagline, setTagline] = useState(centerTagline);
   const [orgNameError, setOrgNameError] = useState<string | null>(null);
-  const orgNameRef = useRef<GlassInputHandle>(null);
-  const taglineRef = useRef<GlassInputHandle>(null);
+  const orgNameRef = useRef<FormInputHandle>(null);
+  const taglineRef = useRef<FormInputHandle>(null);
 
   const saveBranding = () => {
     if (!orgName.trim()) {
@@ -168,8 +167,9 @@ export default function OwnerSystemSettingsScreen() {
           }}
         >
           <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>Edit Center Branding</Text>
-          <GlassInput
+          <FormInput
             ref={orgNameRef}
+            preset="organization"
             name="branding-center-name"
             label="Center Name"
             value={orgName}
@@ -177,21 +177,16 @@ export default function OwnerSystemSettingsScreen() {
               setOrgName(next);
               setOrgNameError(null);
             }}
-            autoCapitalize="words"
-            autoComplete="organization"
-            textContentType="organizationName"
-            returnKeyType="next"
-            blurOnSubmit={false}
-            onSubmitEditing={() => taglineRef.current?.focus()}
+            nextFieldRef={taglineRef}
             error={orgNameError ?? undefined}
           />
-          <GlassInput
+          <FormInput
             ref={taglineRef}
+            preset="text"
             name="branding-welcome-tagline"
             label="Welcome Tagline"
             value={tagline}
             onChangeText={setTagline}
-            autoCapitalize="sentences"
             returnKeyType="done"
             onSubmitEditing={saveBranding}
           />

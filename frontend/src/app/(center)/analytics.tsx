@@ -1,19 +1,22 @@
 import { router } from 'expo-router';
 import { CreditCard, Download, FileSpreadsheet, FileText } from 'lucide-react-native';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Alert, Share, StyleSheet, Text, View } from 'react-native';
 
 import { ScreenShell } from '@/components/ScreenShell';
 import {
   BarTrendChart,
   CloudBadge,
+  CloudChip,
   CloudSegmentedTabs,
   FontFamilies,
   GlassButton,
   GlassCard,
+  LedgerAmount,
   SkillRadarChart,
   useTheme,
 } from '@/design-system';
+import { canAccessChild } from '@/lib/auth/rbac';
 import { haptics } from '@/lib/haptics';
 import { useAppStore } from '@/stores/appStore';
 import { useToastStore } from '@/stores/toastStore';
@@ -21,6 +24,7 @@ import { useToastStore } from '@/stores/toastStore';
 export default function OwnerAnalyticsScreen() {
   const { colors } = useTheme();
 
+  const currentUser = useAppStore((s) => s.currentUser);
   const organization = useAppStore((s) => s.organization);
   const children = useAppStore((s) => s.children);
   const invoices = useAppStore((s) => s.invoices);
@@ -28,6 +32,11 @@ export default function OwnerAnalyticsScreen() {
   const classrooms = useAppStore((s) => s.classrooms);
 
   const [period, setPeriod] = useState<'monthly' | 'quarterly'>('monthly');
+
+  const centerChildren = useMemo(
+    () => children.filter((c) => (currentUser ? canAccessChild(currentUser, c) : true)),
+    [children, currentUser]
+  );
 
   const paidCents = invoices.filter((i) => i.status === 'paid').reduce((s, i) => s + i.totalCents, 0);
   const presentCount = attendance.filter((a) => a.status === 'checked_in').length;
@@ -50,7 +59,7 @@ export default function OwnerAnalyticsScreen() {
     haptics.success();
     const csvRows = [
       'Organization,Enrolled,PresentToday,Classrooms,TuitionCollectedUSD',
-      `${organization.name},${children.length},${presentCount},${classrooms.length},${(paidCents / 100).toFixed(2)}`,
+      `${organization.name},${centerChildren.length},${presentCount},${classrooms.length},${(paidCents / 100).toFixed(2)}`,
     ].join('\n');
 
     try {
@@ -59,7 +68,7 @@ export default function OwnerAnalyticsScreen() {
         message:
           format === 'CSV'
             ? csvRows
-            : `${organization.name} Center Analytics Summary (${period}): ${children.length} learners, ${presentCount} active today, $${(paidCents / 100).toFixed(2)} MTD collected.`,
+            : `${organization.name} Center Analytics Summary (${period}): ${centerChildren.length} learners, ${presentCount} active today, $${(paidCents / 100).toFixed(2)} MTD collected.`,
       });
     } catch {
       Alert.alert(`${format} Export Ready`, csvRows);
@@ -144,9 +153,20 @@ export default function OwnerAnalyticsScreen() {
           </Text>
           <Download size={16} color={colors.brandPrimaryText} />
         </View>
-        <Text style={[styles.meta, { color: colors.textSecondary }]}>
-          Collected to date: ${(paidCents / 100).toFixed(2)} across {invoices.length} invoices.
-        </Text>
+        <View style={styles.collectedRow}>
+          <Text style={[styles.meta, { color: colors.textSecondary }]}>Collected to date:</Text>
+          <LedgerAmount
+            testID="analytics-collected-amount"
+            amountCents={paidCents}
+            kind="collected"
+            showSign={false}
+            accessibilityPrefix="Collected to date"
+            style={styles.collectedAmt}
+          />
+          <Text style={[styles.meta, { color: colors.textSecondary }]}>
+            across {invoices.length} invoices.
+          </Text>
+        </View>
         <GlassButton
           label="Open Full Billing & Ledger"
           variant="secondary"
@@ -154,6 +174,29 @@ export default function OwnerAnalyticsScreen() {
           onPress={() => router.push('/director-billing')}
         />
       </GlassCard>
+
+      {centerChildren.length > 0 ? (
+        <GlassCard style={styles.cardGap}>
+          <View style={styles.rowBetween}>
+            <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>
+              Enrolled Child Profiles
+            </Text>
+            <CloudBadge label={`${centerChildren.length} learners`} tone="lavender" />
+          </View>
+          <View style={styles.btnRow}>
+            {centerChildren.map((ch) => (
+              <CloudChip
+                key={ch.id}
+                label={`${ch.firstName} ${ch.lastName}`}
+                tone="lavender"
+                onPress={() =>
+                  router.push({ pathname: '/child/[childId]', params: { childId: ch.id } })
+                }
+              />
+            ))}
+          </View>
+        </GlassCard>
+      ) : null}
     </ScreenShell>
   );
 }
@@ -163,6 +206,8 @@ const styles = StyleSheet.create({
   rowBetween: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   cardTitle: { fontFamily: FontFamilies.bold, fontSize: 16 },
   meta: { fontFamily: FontFamilies.regular, fontSize: 13, lineHeight: 19 },
+  collectedRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5 },
+  collectedAmt: { fontFamily: FontFamilies.bold, fontSize: 13, lineHeight: 19 },
   btnRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   flexBtn: { flexGrow: 1, minWidth: 140 },
 });

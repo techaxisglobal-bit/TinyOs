@@ -7,10 +7,11 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 import type { z } from 'zod';
 
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { AuthDebugPanel, RawAuthErrorDetailsBox } from '@/components/auth/AuthDebugPanel';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { PasswordStrengthMeter } from '@/components/auth/PasswordStrengthMeter';
-import { FontFamilies, GlassButton, GlassCard, GlassInput, type GlassInputHandle, useTheme } from '@/design-system';
+import { FontFamilies, GlassButton, GlassCard, useTheme } from '@/design-system';
 import { useAuth } from '@/hooks/useAuth';
 import { resetPasswordSchema } from '@/lib/auth/validation';
 import { haptics } from '@/lib/haptics';
@@ -28,8 +29,8 @@ export default function ResetPasswordScreen() {
   const [done, setDone] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
-  const passwordRef = useRef<GlassInputHandle>(null);
-  const confirmPasswordRef = useRef<GlassInputHandle>(null);
+  const passwordRef = useRef<FormInputHandle>(null);
+  const confirmPasswordRef = useRef<FormInputHandle>(null);
   const isBusy = loading || authLoading;
   const displayError = errMsg ?? authDeepLinkError;
 
@@ -88,22 +89,15 @@ export default function ResetPasswordScreen() {
           control={control}
           name="password"
           render={({ field: { onChange, value } }) => (
-            <GlassInput
+            <FormInput
               ref={passwordRef}
+              preset="newPassword"
               name="reset-password"
               testID="reset-password-input"
               label="New Password"
               value={value}
               onChangeText={onChange}
-              secureTextEntry
-              showPasswordToggle
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="new-password"
-              textContentType="newPassword"
-              returnKeyType="next"
-              blurOnSubmit={false}
-              onSubmitEditing={() => confirmPasswordRef.current?.focus()}
+              nextFieldRef={confirmPasswordRef}
               placeholder="At least 8 characters with a number"
               error={errors.password?.message}
             />
@@ -116,19 +110,14 @@ export default function ResetPasswordScreen() {
           control={control}
           name="confirmPassword"
           render={({ field: { onChange, value } }) => (
-            <GlassInput
+            <FormInput
               ref={confirmPasswordRef}
+              preset="confirmPassword"
               name="reset-confirm-password"
               testID="reset-confirm-input"
               label="Confirm Password"
               value={value}
               onChangeText={onChange}
-              secureTextEntry
-              showPasswordToggle
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="new-password"
-              textContentType="newPassword"
               returnKeyType="done"
               onSubmitEditing={() => {
                 void handleSubmit(onSubmit)();

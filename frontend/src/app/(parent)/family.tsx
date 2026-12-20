@@ -15,9 +15,10 @@ import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, StyleSheet, Switch, Text, View } from 'react-native';
 
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { KeyboardModal } from '@/components/KeyboardModal';
 import { ScreenShell } from '@/components/ScreenShell';
-import { CloudAvatar, FontFamilies, GlassButton, GlassCard, GlassInput, type GlassInputHandle, useTheme } from '@/design-system';
+import { CloudAvatar, FontFamilies, GlassButton, GlassCard, useTheme } from '@/design-system';
 import { haptics } from '@/lib/haptics';
 import { registerForPushNotificationsAsync, sendTestNotificationAsync } from '@/lib/notifications';
 import { useAppStore } from '@/stores/appStore';
@@ -43,10 +44,10 @@ export default function ParentFamilyScreen() {
   const [pin, setPin] = useState('7744');
   const [nameError, setNameError] = useState<string | null>(null);
   const [pinError, setPinError] = useState<string | null>(null);
-  const nameRef = useRef<GlassInputHandle>(null);
-  const relationRef = useRef<GlassInputHandle>(null);
-  const phoneRef = useRef<GlassInputHandle>(null);
-  const pinRef = useRef<GlassInputHandle>(null);
+  const nameRef = useRef<FormInputHandle>(null);
+  const relationRef = useRef<FormInputHandle>(null);
+  const phoneRef = useRef<FormInputHandle>(null);
+  const pinRef = useRef<FormInputHandle>(null);
 
   const handleAddPickup = () => {
     const targetChild = myChildren[0];
@@ -265,8 +266,9 @@ export default function ParentFamilyScreen() {
         }}
       >
         <Text style={[styles.name, { color: colors.textPrimary }]}>{t('parent.addPickup')}</Text>
-        <GlassInput
+        <FormInput
           ref={nameRef}
+          preset="name"
           name="pickup-full-name"
           label="Full Name"
           value={name}
@@ -274,42 +276,33 @@ export default function ParentFamilyScreen() {
             setName(next);
             setNameError(null);
           }}
-          autoCapitalize="words"
-          autoComplete="name"
-          textContentType="name"
-          returnKeyType="next"
-          blurOnSubmit={false}
-          onSubmitEditing={() => relationRef.current?.focus()}
+          nextFieldRef={relationRef}
           placeholder="Jordan Lin"
           error={nameError ?? undefined}
         />
-        <GlassInput
+        <FormInput
           ref={relationRef}
+          preset="text"
           name="pickup-relationship"
           label="Relationship"
           value={relation}
           onChangeText={setRelation}
           autoCapitalize="words"
           autoComplete="off"
-          returnKeyType="next"
-          blurOnSubmit={false}
-          onSubmitEditing={() => phoneRef.current?.focus()}
+          nextFieldRef={phoneRef}
         />
-        <GlassInput
+        <FormInput
           ref={phoneRef}
+          preset="phone"
           name="pickup-phone"
           label="Phone"
           value={phone}
           onChangeText={setPhone}
-          keyboardType="phone-pad"
-          autoComplete="tel"
-          textContentType="telephoneNumber"
-          returnKeyType="next"
-          blurOnSubmit={false}
-          onSubmitEditing={() => pinRef.current?.focus()}
+          nextFieldRef={pinRef}
         />
-        <GlassInput
+        <FormInput
           ref={pinRef}
+          preset="numeric"
           name="pickup-kiosk-pin"
           label="4-Digit Kiosk PIN"
           value={pin}
@@ -317,10 +310,6 @@ export default function ParentFamilyScreen() {
             setPin(next);
             setPinError(null);
           }}
-          keyboardType="number-pad"
-          autoCapitalize="none"
-          autoCorrect={false}
-          autoComplete="off"
           maxLength={4}
           returnKeyType="done"
           onSubmitEditing={handleAddPickup}

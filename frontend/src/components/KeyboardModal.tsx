@@ -62,8 +62,11 @@ export function KeyboardModal({
   );
 
   const availableHeight = Math.max(
-    220,
-    windowHeight - insets.top - (keyboardVisible ? 16 : insets.bottom + 32)
+    200,
+    windowHeight -
+      Math.max(insets.top, 16) -
+      (Platform.OS === 'ios' && keyboardVisible ? keyboardHeight : 0) -
+      (keyboardVisible ? 20 : Math.max(insets.bottom, 16) + 24)
   );
 
   return (
@@ -113,10 +116,11 @@ export function KeyboardModal({
               onScroll={handleScroll}
               scrollEventThrottle={16}
               keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="on-drag"
+              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+              contentInsetAdjustmentBehavior="automatic"
               automaticallyAdjustKeyboardInsets={false}
               showsVerticalScrollIndicator={false}
-              bounces={false}
+              bounces={Platform.OS === 'ios'}
               overScrollMode="never"
               nestedScrollEnabled
               contentContainerStyle={styles.scrollBody}

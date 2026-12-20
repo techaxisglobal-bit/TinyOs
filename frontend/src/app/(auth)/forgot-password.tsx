@@ -14,12 +14,11 @@ import {
   EMAIL_OTP_MIN_LENGTH,
   OtpCodeInput,
 } from '@/components/auth/OtpCodeInput';
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import {
   FontFamilies,
   GlassButton,
   GlassCard,
-  GlassInput,
-  type GlassInputHandle,
   useTheme,
 } from '@/design-system';
 import { useAuth } from '@/hooks/useAuth';
@@ -103,7 +102,7 @@ export default function ForgotPasswordScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState<string | null>(null);
-  const emailRef = useRef<GlassInputHandle>(null);
+  const emailRef = useRef<FormInputHandle>(null);
   const otpSubmittingRef = useRef(false);
 
   const isBusy = submitting || authLoading;
@@ -258,8 +257,9 @@ export default function ForgotPasswordScreen() {
           control={control}
           name="email"
           render={({ field: { onChange, value } }) => (
-            <GlassInput
+            <FormInput
               ref={emailRef}
+              preset="email"
               name="forgot-email"
               testID="forgot-email-input"
               label={t('auth.emailLabel')}
@@ -268,11 +268,6 @@ export default function ForgotPasswordScreen() {
                 setErrorMsg(null);
                 onChange(next);
               }}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="email"
-              textContentType="emailAddress"
               returnKeyType="send"
               onSubmitEditing={() => {
                 void handleSubmit(onSubmitEmail)();

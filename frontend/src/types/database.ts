@@ -363,10 +363,13 @@ export interface Database {
           updated_at?: string;
         };
         Update: {
+          center_id?: string | null;
           classroom_id?: string | null;
           first_name?: string;
           last_name?: string;
           name?: string | null;
+          dob?: string;
+          date_of_birth?: string | null;
           allergies?: Json;
           medical_notes?: string | null;
           enrollment_status?: string;

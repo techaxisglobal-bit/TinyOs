@@ -34,7 +34,8 @@ export function useKeyboardAware() {
 
 /**
  * Tracks keyboard visibility/height and scrolls any focused input wrapper
- * (including its label, error text, and trailing primary CTA) above the keyboard.
+ * (including its label, error text, and trailing primary CTA) into the visible
+ * region above the keyboard using container-relative window coordinates.
  */
 export function useKeyboardScrollController() {
   const { height: windowHeight } = useWindowDimensions();
@@ -43,26 +44,57 @@ export function useKeyboardScrollController() {
   const keyboardTopRef = useRef<number | null>(null);
   const activeTargetRef = useRef<{ node: KeyboardAwareTargetHandle | null; clearance: number }>({
     node: null,
-    clearance: 88,
+    clearance: 96,
   });
 
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
 
   const performScroll = useCallback(
-    (node: KeyboardAwareTargetHandle | null, clearance = 88) => {
+    (node: KeyboardAwareTargetHandle | null, clearance = 96) => {
       if (!node || typeof node.measureInWindow !== 'function' || !scrollRef.current) return;
       node.measureInWindow((_x, y, _w, h) => {
         if (!Number.isFinite(y) || !Number.isFinite(h)) return;
-        const limitBottom =
-          (keyboardTopRef.current ?? Math.round(windowHeight * 0.56)) - 12;
-        const desiredBottom = y + h + clearance;
-        if (desiredBottom > limitBottom) {
-          const delta = desiredBottom - limitBottom;
-          scrollRef.current?.scrollTo({
-            y: Math.max(0, scrollOffsetRef.current + delta),
-            animated: true,
+
+        const scrollNode = scrollRef.current as
+          | (KeyboardAwareScrollHandle & {
+              measureInWindow?: (cb: (x: number, y: number, w: number, h: number) => void) => void;
+            })
+          | null;
+
+        const applyScrollAdjustment = (containerTop: number, containerBottom: number) => {
+          const keyboardTop = keyboardTopRef.current ?? Math.round(windowHeight * 0.56);
+          const visibleBottom = Math.min(containerBottom, keyboardTop) - 12;
+          const desiredBottom = y + h + clearance;
+
+          if (desiredBottom > visibleBottom) {
+            const delta = desiredBottom - visibleBottom;
+            scrollRef.current?.scrollTo({
+              y: Math.max(0, scrollOffsetRef.current + delta),
+              animated: true,
+            });
+            return;
+          }
+
+          if (y < containerTop + 12) {
+            const upwardDelta = containerTop + 12 - y;
+            scrollRef.current?.scrollTo({
+              y: Math.max(0, scrollOffsetRef.current - upwardDelta),
+              animated: true,
+            });
+          }
+        };
+
+        if (scrollNode && typeof scrollNode.measureInWindow === 'function') {
+          scrollNode.measureInWindow((_sx, sy, _sw, sh) => {
+            const hasValidContainer =
+              Number.isFinite(sy) && Number.isFinite(sh) && sh > 0;
+            const containerTop = hasValidContainer ? sy : 0;
+            const containerBottom = hasValidContainer ? sy + sh : windowHeight;
+            applyScrollAdjustment(containerTop, containerBottom);
           });
+        } else {
+          applyScrollAdjustment(0, windowHeight);
         }
       });
     },
@@ -70,7 +102,7 @@ export function useKeyboardScrollController() {
   );
 
   const scrollToTarget = useCallback(
-    (node: KeyboardAwareTargetHandle | null, extraClearance = 88) => {
+    (node: KeyboardAwareTargetHandle | null, extraClearance = 96) => {
       activeTargetRef.current = { node, clearance: extraClearance };
       requestAnimationFrame(() => performScroll(node, extraClearance));
     },

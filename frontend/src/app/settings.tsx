@@ -16,10 +16,11 @@ import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { LegalLinksRow } from '@/components/auth/LegalLinksRow';
 import { PasswordStrengthMeter } from '@/components/auth/PasswordStrengthMeter';
-import { KeyboardAwareScreen } from '@/components/KeyboardAwareScreen';
 import { KeyboardModal } from '@/components/KeyboardModal';
+import { KeyboardScreen } from '@/components/KeyboardScreen';
 import {
   CloudAvatar,
   CloudBadge,
@@ -27,8 +28,6 @@ import {
   FontFamilies,
   GlassButton,
   GlassCard,
-  GlassInput,
-  type GlassInputHandle,
   useTheme,
 } from '@/design-system';
 import { authService } from '@/lib/auth/authService';
@@ -73,7 +72,7 @@ export default function SettingsModal() {
   const [gateInput, setGateInput] = useState('');
   const [gateUnlocked, setGateUnlocked] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
-  const gateRef = useRef<GlassInputHandle>(null);
+  const gateRef = useRef<FormInputHandle>(null);
 
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [currentPwd, setCurrentPwd] = useState('');
@@ -81,17 +80,17 @@ export default function SettingsModal() {
   const [confirmNewPwd, setConfirmNewPwd] = useState('');
   const [pwdError, setPwdError] = useState<string | null>(null);
   const [pwdSaving, setPwdSaving] = useState(false);
-  const currentPwdRef = useRef<GlassInputHandle>(null);
-  const newPwdRef = useRef<GlassInputHandle>(null);
-  const confirmNewPwdRef = useRef<GlassInputHandle>(null);
+  const currentPwdRef = useRef<FormInputHandle>(null);
+  const newPwdRef = useRef<FormInputHandle>(null);
+  const confirmNewPwdRef = useRef<FormInputHandle>(null);
 
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deletePwd, setDeletePwd] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const deleteConfirmRef = useRef<GlassInputHandle>(null);
-  const deletePwdRef = useRef<GlassInputHandle>(null);
+  const deleteConfirmRef = useRef<FormInputHandle>(null);
+  const deletePwdRef = useRef<FormInputHandle>(null);
 
   const handleChangePassword = async () => {
     const parsed = changePasswordSchema.safeParse({
@@ -171,7 +170,13 @@ export default function SettingsModal() {
   };
 
   return (
-    <KeyboardAwareScreen maxWidth={720} extraBottomPadding={28} innerStyle={styles.innerColumn}>
+    <KeyboardScreen
+      modalSheet
+      applyTopSafeArea={false}
+      maxWidth={720}
+      extraBottomPadding={28}
+      innerStyle={styles.innerColumn}
+    >
         <View style={styles.header}>
           <Text style={[styles.title, { color: colors.textPrimary }]}>Profile & Settings</Text>
           <Pressable
@@ -508,8 +513,9 @@ export default function SettingsModal() {
         }}
       >
         <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>Change Password</Text>
-        <GlassInput
+        <FormInput
           ref={currentPwdRef}
+          preset="currentPassword"
           name="settings-current-password"
           testID="settings-current-password-input"
           label="Current Password"
@@ -518,18 +524,12 @@ export default function SettingsModal() {
             setCurrentPwd(next);
             setPwdError(null);
           }}
-          secureTextEntry
-          showPasswordToggle
-          autoCapitalize="none"
-          autoCorrect={false}
-          textContentType="password"
-          returnKeyType="next"
-          blurOnSubmit={false}
-          onSubmitEditing={() => newPwdRef.current?.focus()}
+          nextFieldRef={newPwdRef}
           placeholder="Enter current password"
         />
-        <GlassInput
+        <FormInput
           ref={newPwdRef}
+          preset="newPassword"
           name="settings-new-password"
           testID="settings-new-password-input"
           label="New Password"
@@ -538,19 +538,13 @@ export default function SettingsModal() {
             setNewPwd(next);
             setPwdError(null);
           }}
-          secureTextEntry
-          showPasswordToggle
-          autoCapitalize="none"
-          autoCorrect={false}
-          textContentType="newPassword"
-          returnKeyType="next"
-          blurOnSubmit={false}
-          onSubmitEditing={() => confirmNewPwdRef.current?.focus()}
+          nextFieldRef={confirmNewPwdRef}
           placeholder="8+ characters with a letter and number"
         />
         <PasswordStrengthMeter password={newPwd} />
-        <GlassInput
+        <FormInput
           ref={confirmNewPwdRef}
+          preset="confirmPassword"
           name="settings-confirm-password"
           testID="settings-confirm-password-input"
           label="Confirm New Password"
@@ -559,11 +553,6 @@ export default function SettingsModal() {
             setConfirmNewPwd(next);
             setPwdError(null);
           }}
-          secureTextEntry
-          showPasswordToggle
-          autoCapitalize="none"
-          autoCorrect={false}
-          textContentType="newPassword"
           returnKeyType="done"
           onSubmitEditing={handleChangePassword}
           placeholder="Re-enter new password"
@@ -601,8 +590,9 @@ export default function SettingsModal() {
           This permanently deletes your login, personal profile, and guardian access
           {linkedProviders.includes('apple') ? ' and revokes your Sign in with Apple token' : ''}.
         </Text>
-        <GlassInput
+        <FormInput
           ref={deleteConfirmRef}
+          preset="text"
           name="delete-confirm-phrase"
           testID="settings-delete-confirm-input"
           label='Type "DELETE" to confirm'
@@ -613,12 +603,11 @@ export default function SettingsModal() {
           }}
           autoCapitalize="characters"
           autoCorrect={false}
+          nextFieldRef={hasEmailAuth ? deletePwdRef : undefined}
           returnKeyType={hasEmailAuth ? 'next' : 'done'}
           blurOnSubmit={!hasEmailAuth}
           onSubmitEditing={() => {
-            if (hasEmailAuth) {
-              deletePwdRef.current?.focus();
-            } else {
+            if (!hasEmailAuth) {
               void handleDeleteAccount();
             }
           }}
@@ -626,8 +615,9 @@ export default function SettingsModal() {
           error={!hasEmailAuth ? (deleteError ?? undefined) : undefined}
         />
         {hasEmailAuth ? (
-          <GlassInput
+          <FormInput
             ref={deletePwdRef}
+            preset="currentPassword"
             name="delete-reauth-password"
             testID="settings-delete-password-input"
             label="Current Password"
@@ -636,11 +626,6 @@ export default function SettingsModal() {
               setDeletePwd(v);
               setDeleteError(null);
             }}
-            secureTextEntry
-            showPasswordToggle
-            autoCapitalize="none"
-            autoCorrect={false}
-            textContentType="password"
             returnKeyType="done"
             onSubmitEditing={handleDeleteAccount}
             placeholder="Re-enter your password"
@@ -676,8 +661,9 @@ export default function SettingsModal() {
         <Text style={[styles.sub, { color: colors.textSecondary }]}>
           For child safety, solve 4 + 5 or enter your 4-digit gate PIN (2026) to manage privacy controls.
         </Text>
-        <GlassInput
+        <FormInput
           ref={gateRef}
+          preset="numeric"
           name="parental-gate-pin"
           label="Answer or PIN"
           value={gateInput}
@@ -685,10 +671,6 @@ export default function SettingsModal() {
             setGateInput(v);
             setGateError(null);
           }}
-          keyboardType="number-pad"
-          autoCapitalize="none"
-          autoCorrect={false}
-          autoComplete="off"
           placeholder="Enter 9 or 2026"
           error={gateError ?? undefined}
           returnKeyType="done"
@@ -699,7 +681,7 @@ export default function SettingsModal() {
           <GlassButton label="Verify" variant="primary" style={{ flex: 1 }} onPress={verifyParentalGate} />
         </View>
       </KeyboardModal>
-    </KeyboardAwareScreen>
+    </KeyboardScreen>
   );
 }
 

@@ -97,7 +97,7 @@ describe('Layout, Input, and Keyboard Fixes', () => {
     expect(multiRef.current).toBeTruthy();
   });
 
-  it('renders KeyboardFormView with keyboardShouldPersistTaps="handled", keyboardDismissMode="on-drag", and no full-screen Keyboard.dismiss Pressable wrapper', async () => {
+  it('renders KeyboardFormView with keyboardShouldPersistTaps="handled", platform keyboardDismissMode, and no full-screen Keyboard.dismiss Pressable wrapper', async () => {
     const { container, getByTestId } = await render(
       <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
         <KeyboardFormView>
@@ -106,10 +106,11 @@ describe('Layout, Input, and Keyboard Fixes', () => {
       </SafeAreaProvider>
     );
 
+    const expectedDismissMode = RN.Platform.OS === 'ios' ? 'interactive' : 'on-drag';
     const scrollViews = container.queryAll(
       (node) =>
         node.props.keyboardShouldPersistTaps === 'handled' &&
-        node.props.keyboardDismissMode === 'on-drag'
+        node.props.keyboardDismissMode === expectedDismissMode
     );
     expect(scrollViews.length).toBeGreaterThanOrEqual(1);
 
@@ -483,10 +484,11 @@ describe('Safe Area, Tab Bar Clearance, Alert Positioning, and Saplings Screen L
 
         expect(capturedBehaviors[0]).toBe(platform === 'ios' ? 'padding' : 'height');
 
+        const expectedDismissMode = platform === 'ios' ? 'interactive' : 'on-drag';
         const scrollers = view.container.queryAll(
           (node) =>
             node.props.keyboardShouldPersistTaps === 'handled' &&
-            node.props.keyboardDismissMode === 'on-drag'
+            node.props.keyboardDismissMode === expectedDismissMode
         );
         expect(scrollers.length).toBeGreaterThanOrEqual(1);
 
@@ -691,7 +693,10 @@ describe('Safe Area, Tab Bar Clearance, Alert Positioning, and Saplings Screen L
       const list = view.getByTestId(screen.testID);
       expect(list).toBeTruthy();
       expect(list.props.keyboardShouldPersistTaps).toBe('handled');
-      expect(list.props.keyboardDismissMode).toBe('on-drag');
+      expect(list.props.keyboardDismissMode).toBe(
+        RN.Platform.OS === 'ios' ? 'interactive' : 'on-drag'
+      );
+      expect(list.props.automaticallyAdjustKeyboardInsets).toBe(false);
       expect(list.props.bounces).toBe(RN.Platform.OS === 'ios');
       expect(list.props.overScrollMode).toBe('auto');
       expect(list.props.refreshControl).toBeTruthy();

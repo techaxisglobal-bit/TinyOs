@@ -15,6 +15,7 @@ import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { KeyboardModal } from '@/components/KeyboardModal';
 import { ScreenListShell } from '@/components/ScreenShell';
 import {
@@ -24,8 +25,6 @@ import {
   FontFamilies,
   GlassButton,
   GlassCard,
-  GlassInput,
-  type GlassInputHandle,
   Radii,
   RoomBubble,
   useTheme,
@@ -65,8 +64,8 @@ export default function OwnerOverviewScreen() {
   const [alertBody, setAlertBody] = useState('');
   const [isEmergency, setIsEmergency] = useState(false);
   const [alertTitleError, setAlertTitleError] = useState<string | null>(null);
-  const alertTitleRef = useRef<GlassInputHandle>(null);
-  const bodyRef = useRef<GlassInputHandle>(null);
+  const alertTitleRef = useRef<FormInputHandle>(null);
+  const bodyRef = useRef<FormInputHandle>(null);
 
   const presentTotal = attendance.filter((a) => a.status === 'checked_in').length;
   const totalUsers = managedUsers.length + children.length;
@@ -281,8 +280,9 @@ export default function OwnerOverviewScreen() {
           <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
             {isEmergency ? t('director.emergencyAlert') : t('director.broadcastTitle')}
           </Text>
-          <GlassInput
+          <FormInput
             ref={alertTitleRef}
+            preset="text"
             name="pulse-alert-title"
             label="Title"
             value={alertTitle}
@@ -290,21 +290,17 @@ export default function OwnerOverviewScreen() {
               setAlertTitle(next);
               setAlertTitleError(null);
             }}
-            autoCapitalize="sentences"
-            returnKeyType="next"
-            blurOnSubmit={false}
-            onSubmitEditing={() => bodyRef.current?.focus()}
+            nextFieldRef={bodyRef}
             placeholder="Winter Gallery Schedule / Weather Notice"
             error={alertTitleError ?? undefined}
           />
-          <GlassInput
+          <FormInput
             ref={bodyRef}
+            preset="multiline"
             name="pulse-alert-body"
             label="Message"
             value={alertBody}
             onChangeText={setAlertBody}
-            multiline
-            autoCapitalize="sentences"
             placeholder="Clear details for families & educators…"
           />
           <View style={styles.modalActions}>

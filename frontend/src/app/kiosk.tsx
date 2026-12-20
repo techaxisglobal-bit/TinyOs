@@ -3,13 +3,12 @@ import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { KeyboardAwareScreen } from '@/components/KeyboardAwareScreen';
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
+import { KeyboardScreen } from '@/components/KeyboardScreen';
 import {
   FontFamilies,
   GlassButton,
   GlassCard,
-  GlassInput,
-  type GlassInputHandle,
   useTheme,
 } from '@/design-system';
 import { safeBack } from '@/lib/auth/navigation';
@@ -29,7 +28,7 @@ export default function KioskScreen() {
   const [pin, setPin] = useState('');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const pinRef = useRef<GlassInputHandle>(null);
+  const pinRef = useRef<FormInputHandle>(null);
 
   const verifyCode = (codeOrQr: string, method: 'pin' | 'qr') => {
     setErrorMessage(null);
@@ -64,7 +63,7 @@ export default function KioskScreen() {
   };
 
   return (
-    <KeyboardAwareScreen maxWidth={560} transparentSurface>
+    <KeyboardScreen maxWidth={560} transparentSurface>
       <View style={styles.header}>
         <View style={styles.flex}>
           <Text style={[styles.title, { color: colors.textPrimary }]}>{t('kiosk.title')}</Text>
@@ -82,8 +81,9 @@ export default function KioskScreen() {
 
       <GlassCard elevated style={styles.card}>
         <ShieldCheck size={32} color={colors.brandPrimaryText} />
-        <GlassInput
+        <FormInput
           ref={pinRef}
+          preset="numeric"
           name="kiosk-checkin-pin"
           label={t('kiosk.pinPlaceholder')}
           value={pin}
@@ -91,10 +91,6 @@ export default function KioskScreen() {
             setPin(next);
             setErrorMessage(null);
           }}
-          keyboardType="number-pad"
-          autoCapitalize="none"
-          autoCorrect={false}
-          autoComplete="off"
           returnKeyType="done"
           onSubmitEditing={() => {
             Keyboard.dismiss();
@@ -136,7 +132,7 @@ export default function KioskScreen() {
           </View>
         ) : null}
       </GlassCard>
-    </KeyboardAwareScreen>
+    </KeyboardScreen>
   );
 }
 

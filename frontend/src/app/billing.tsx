@@ -9,11 +9,13 @@ import {
   FontFamilies,
   GlassButton,
   GlassCard,
+  LedgerAmount,
   PaymentRipple,
   Radii,
   useTheme,
 } from '@/design-system';
 import { canAccessInvoice } from '@/lib/auth/rbac';
+import { inferLineItemEntryType } from '@/lib/billing/ledger';
 import { presentTuitionPaymentSheet } from '@/lib/stripePayment';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import type { Invoice, Payment, PaymentMethod } from '@/lib/types/domain';
@@ -114,14 +116,13 @@ export default function ParentBillingScreen() {
       <Text style={[styles.balanceLabel, { color: colors.textSecondary }]}>
         {t('billing.balanceDue')}
       </Text>
-      <Text
-        style={[
-          styles.balanceNumeral,
-          { color: totalOpenCents > 0 ? colors.textPrimary : colors.statusSuccess },
-        ]}
-      >
-        ${(totalOpenCents / 100).toFixed(2)}
-      </Text>
+      <LedgerAmount
+        testID="parent-balance-amount"
+        amountCents={totalOpenCents}
+        kind="balance"
+        accessibilityPrefix={totalOpenCents > 0 ? 'Current balance owed' : undefined}
+        style={styles.balanceNumeral}
+      />
       <Text style={[styles.balanceHint, { color: colors.textMuted }]}>
         {totalOpenCents > 0
           ? Platform.OS === 'ios'
@@ -157,16 +158,19 @@ export default function ParentBillingScreen() {
           return (
             <GlassCard>
               <View style={styles.receiptRow}>
-                <Receipt size={18} color={colors.statusSuccess} />
+                <Receipt size={18} color={colors.credit} />
                 <View style={styles.flex}>
                   <Text style={[styles.invNum, { color: colors.textPrimary }]}>{p.receiptNumber}</Text>
                   <Text style={[styles.invDue, { color: colors.textMuted }]}>
                     {p.method.toUpperCase()} · {new Date(p.createdAt).toLocaleDateString()}
                   </Text>
                 </View>
-                <Text style={[styles.totalVal, { color: colors.statusSuccess }]}>
-                  ${(p.amountCents / 100).toFixed(2)}
-                </Text>
+                <LedgerAmount
+                  testID={`parent-receipt-amount-${p.id}`}
+                  amountCents={p.amountCents}
+                  entryType="payment"
+                  style={styles.totalVal}
+                />
               </View>
             </GlassCard>
           );
@@ -181,9 +185,9 @@ export default function ParentBillingScreen() {
             ? colors.surfaceTintedBlush
             : colors.surfaceWarning;
         const statusColor = isPaid
-          ? colors.statusSuccess
+          ? colors.credit
           : inv.status === 'overdue'
-            ? colors.brandPinkText
+            ? colors.debit
             : colors.statusWarning;
 
         return (
@@ -209,17 +213,25 @@ export default function ParentBillingScreen() {
                 <Text style={[styles.lineLabel, { color: colors.textSecondary }]}>
                   {line.label}
                 </Text>
-                <Text style={[styles.lineAmt, { color: colors.textPrimary }]}>
-                  {line.amountCents < 0 ? '-' : ''}${(Math.abs(line.amountCents) / 100).toFixed(2)}
-                </Text>
+                <LedgerAmount
+                  testID={`parent-invoice-line-${inv.id}-${idx}`}
+                  amountCents={line.amountCents}
+                  entryType={inferLineItemEntryType(line.label)}
+                  style={styles.lineAmt}
+                />
               </View>
             ))}
 
             <View style={[styles.totalRow, { borderTopColor: colors.divider }]}>
               <Text style={[styles.totalLabel, { color: colors.textPrimary }]}>Total</Text>
-              <Text style={[styles.totalVal, { color: colors.textPrimary }]}>
-                ${(inv.totalCents / 100).toFixed(2)}
-              </Text>
+              <LedgerAmount
+                testID={`parent-invoice-total-${inv.id}`}
+                amountCents={inv.totalCents}
+                kind={isPaid ? 'collected' : 'balance'}
+                showSign={false}
+                accessibilityPrefix={isPaid ? 'Paid invoice total' : 'Invoice balance owed'}
+                style={styles.totalVal}
+              />
             </View>
 
             <View style={styles.autopayRow}>

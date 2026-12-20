@@ -41,6 +41,7 @@ export interface Site {
 export interface Classroom {
   id: string;
   organizationId: string;
+  centerId?: string | null;
   siteId: string;
   name: string;
   ageGroup: 'infant' | 'toddler' | 'preschool' | 'after_school';
@@ -60,6 +61,7 @@ export interface EmergencyContact {
 export interface Child {
   id: string;
   organizationId: string;
+  centerId?: string | null;
   siteId: string;
   classroomId: string;
   firstName: string;
@@ -226,6 +228,7 @@ export interface LedgerEntry {
 export interface AppUser {
   id: string;
   organizationId: string;
+  centerId?: string | null;
   email: string;
   fullName: string;
   phone?: string;
@@ -252,6 +255,7 @@ export interface AppUser {
 export interface Membership {
   id: string;
   organizationId: string;
+  centerId?: string | null;
   organizationName: string;
   role: UserRole;
   isOwner: boolean;

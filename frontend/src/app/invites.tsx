@@ -10,15 +10,14 @@ import {
   View,
 } from 'react-native';
 
-import { KeyboardAwareScreen } from '@/components/KeyboardAwareScreen';
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
+import { KeyboardScreen } from '@/components/KeyboardScreen';
 
 import {
   EmptyState,
   FontFamilies,
   GlassButton,
   GlassCard,
-  GlassInput,
-  type GlassInputHandle,
   HorizontalChipScroller,
   Radii,
   useTheme,
@@ -69,8 +68,8 @@ export default function AdminInvitesScreen() {
   const [creating, setCreating] = useState(false);
   const [latestCreated, setLatestCreated] = useState<CenterInvite | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const emailRef = useRef<GlassInputHandle>(null);
-  const phoneRef = useRef<GlassInputHandle>(null);
+  const emailRef = useRef<FormInputHandle>(null);
+  const phoneRef = useRef<FormInputHandle>(null);
 
   const handleCreate = async () => {
     setEmailError(null);
@@ -128,7 +127,7 @@ export default function AdminInvitesScreen() {
   };
 
   return (
-    <KeyboardAwareScreen
+    <KeyboardScreen
       maxWidth={680}
       extraBottomPadding={36}
       transparentSurface
@@ -224,8 +223,9 @@ export default function AdminInvitesScreen() {
           </View>
 
           {channel === 'email' ? (
-            <GlassInput
+            <FormInput
               ref={emailRef}
+              preset="email"
               name="invite-recipient-email"
               testID="admin-invite-email-input"
               label="Recipient Email"
@@ -234,11 +234,6 @@ export default function AdminInvitesScreen() {
                 setEmail(next);
                 setEmailError(null);
               }}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="email"
-              textContentType="emailAddress"
               returnKeyType="done"
               onSubmitEditing={() => {
                 void handleCreate();
@@ -249,8 +244,9 @@ export default function AdminInvitesScreen() {
           ) : null}
 
           {channel === 'sms' ? (
-            <GlassInput
+            <FormInput
               ref={phoneRef}
+              preset="phone"
               name="invite-recipient-phone"
               testID="admin-invite-phone-input"
               label="Recipient Phone (SMS)"
@@ -259,9 +255,6 @@ export default function AdminInvitesScreen() {
                 setPhone(next);
                 setPhoneError(null);
               }}
-              keyboardType="phone-pad"
-              autoComplete="tel"
-              textContentType="telephoneNumber"
               returnKeyType="done"
               onSubmitEditing={() => {
                 void handleCreate();
@@ -445,7 +438,7 @@ export default function AdminInvitesScreen() {
             );
           })
         )}
-    </KeyboardAwareScreen>
+    </KeyboardScreen>
   );
 }
 

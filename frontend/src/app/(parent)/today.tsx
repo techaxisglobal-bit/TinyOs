@@ -14,6 +14,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View, type ListRenderItem } from 'react-native';
 
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { KeyboardModal } from '@/components/KeyboardModal';
 import { ScreenListShell } from '@/components/ScreenShell';
 import {
@@ -23,8 +24,6 @@ import {
   FontFamilies,
   GlassButton,
   GlassCard,
-  GlassInput,
-  type GlassInputHandle,
   HorizontalChipScroller,
   ProgressRing,
   Radii,
@@ -65,7 +64,7 @@ export default function ParentTodayScreen() {
 
   const [absenceModalOpen, setAbsenceModalOpen] = useState(false);
   const [absenceReason, setAbsenceReason] = useState('');
-  const absenceReasonRef = useRef<GlassInputHandle>(null);
+  const absenceReasonRef = useRef<FormInputHandle>(null);
 
   const myChildren = useMemo(
     () => children.filter((c) => canAccessChild(currentUser, c)),
@@ -431,13 +430,13 @@ export default function ParentTodayScreen() {
           <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
             {t('parent.reportAbsence')} · {selectedChild?.firstName}
           </Text>
-          <GlassInput
+          <FormInput
             ref={absenceReasonRef}
+            preset="text"
             name="absence-reason"
             label="Reason"
             value={absenceReason}
             onChangeText={setAbsenceReason}
-            autoCapitalize="sentences"
             returnKeyType="done"
             onSubmitEditing={submitAbsence}
             placeholder={t('parent.absenceReasonPlaceholder')}

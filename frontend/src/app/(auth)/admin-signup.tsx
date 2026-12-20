@@ -7,10 +7,11 @@ import { useTranslation } from 'react-i18next';
 import { Keyboard, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import type { z } from 'zod';
 
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { LegalLinksRow } from '@/components/auth/LegalLinksRow';
 import { PasswordStrengthMeter } from '@/components/auth/PasswordStrengthMeter';
-import { FontFamilies, GlassButton, GlassCard, GlassInput, type GlassInputHandle, HorizontalChipScroller, Radii, useTheme } from '@/design-system';
+import { FontFamilies, GlassButton, GlassCard, HorizontalChipScroller, Radii, useTheme } from '@/design-system';
 import { adminSignUpSchema } from '@/lib/auth/validation';
 import { haptics } from '@/lib/haptics';
 import { useAuthStore } from '@/stores/authStore';
@@ -41,11 +42,11 @@ export default function AdminSignUpScreen() {
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const fullNameRef = useRef<GlassInputHandle>(null);
-  const emailRef = useRef<GlassInputHandle>(null);
-  const passwordRef = useRef<GlassInputHandle>(null);
-  const confirmPasswordRef = useRef<GlassInputHandle>(null);
-  const centerNameRef = useRef<GlassInputHandle>(null);
+  const fullNameRef = useRef<FormInputHandle>(null);
+  const emailRef = useRef<FormInputHandle>(null);
+  const passwordRef = useRef<FormInputHandle>(null);
+  const confirmPasswordRef = useRef<FormInputHandle>(null);
+  const centerNameRef = useRef<FormInputHandle>(null);
 
   const detectedCalendar = Localization.getCalendars()[0];
   const defaultTz =
@@ -103,19 +104,15 @@ export default function AdminSignUpScreen() {
           control={control}
           name="fullName"
           render={({ field: { onChange, value } }) => (
-            <GlassInput
+            <FormInput
               ref={fullNameRef}
+              preset="name"
               name="admin-fullname"
               testID="admin-fullname-input"
               label={t('authFlow.fullNameLabel')}
               value={value}
               onChangeText={onChange}
-              autoCapitalize="words"
-              autoComplete="name"
-              textContentType="name"
-              returnKeyType="next"
-              blurOnSubmit={false}
-              onSubmitEditing={() => emailRef.current?.focus()}
+              nextFieldRef={emailRef}
               placeholder="Claire Bennett"
               error={errors.fullName?.message}
             />
@@ -126,21 +123,15 @@ export default function AdminSignUpScreen() {
           control={control}
           name="email"
           render={({ field: { onChange, value } }) => (
-            <GlassInput
+            <FormInput
               ref={emailRef}
+              preset="email"
               name="admin-email"
               testID="admin-email-input"
               label={t('auth.emailLabel')}
               value={value}
               onChangeText={onChange}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="email"
-              textContentType="emailAddress"
-              returnKeyType="next"
-              blurOnSubmit={false}
-              onSubmitEditing={() => passwordRef.current?.focus()}
+              nextFieldRef={passwordRef}
               placeholder="director@sunshinecare.org"
               error={errors.email?.message}
             />
@@ -151,22 +142,15 @@ export default function AdminSignUpScreen() {
           control={control}
           name="password"
           render={({ field: { onChange, value } }) => (
-            <GlassInput
+            <FormInput
               ref={passwordRef}
+              preset="newPassword"
               name="admin-password"
               testID="admin-password-input"
               label={t('auth.passwordLabel')}
               value={value}
               onChangeText={onChange}
-              secureTextEntry
-              showPasswordToggle
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="new-password"
-              textContentType="newPassword"
-              returnKeyType="next"
-              blurOnSubmit={false}
-              onSubmitEditing={() => confirmPasswordRef.current?.focus()}
+              nextFieldRef={confirmPasswordRef}
               placeholder="Create a strong password"
               error={errors.password?.message}
             />
@@ -179,22 +163,15 @@ export default function AdminSignUpScreen() {
           control={control}
           name="confirmPassword"
           render={({ field: { onChange, value } }) => (
-            <GlassInput
+            <FormInput
               ref={confirmPasswordRef}
+              preset="confirmPassword"
               name="admin-confirm-password"
               testID="admin-confirm-password-input"
               label={t('auth.confirmPasswordLabel')}
               value={value}
               onChangeText={onChange}
-              secureTextEntry
-              showPasswordToggle
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="new-password"
-              textContentType="newPassword"
-              returnKeyType="next"
-              blurOnSubmit={false}
-              onSubmitEditing={() => centerNameRef.current?.focus()}
+              nextFieldRef={centerNameRef}
               placeholder="Re-enter your password"
               error={errors.confirmPassword?.message}
             />
@@ -205,16 +182,14 @@ export default function AdminSignUpScreen() {
           control={control}
           name="centerName"
           render={({ field: { onChange, value } }) => (
-            <GlassInput
+            <FormInput
               ref={centerNameRef}
+              preset="organization"
               name="admin-center"
               testID="admin-center-input"
               label={t('authFlow.centerNameLabel')}
               value={value}
               onChangeText={onChange}
-              autoCapitalize="words"
-              autoComplete="organization"
-              textContentType="organizationName"
               returnKeyType="done"
               onSubmitEditing={Keyboard.dismiss}
               placeholder="Sunnybrook Early Learning"

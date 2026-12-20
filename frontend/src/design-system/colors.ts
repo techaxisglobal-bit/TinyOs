@@ -40,6 +40,12 @@ export const Palette = {
   obsidianBlush: '#24131D',
   obsidianBlushStrong: '#331828',
 
+  // Accessible financial ledger colors (WCAG AA on Light card #FFFFFF / #F8F6FC and Dark card #111117 / #15151C)
+  lightDebitText: '#B91C1C',
+  lightCreditText: '#157347',
+  darkDebitText: '#FF6B6B',
+  darkCreditText: '#7AE2B8',
+
   // Accessible dark mode brand text/icon colors (>6:1 to 17:1 contrast on #000000 / #15151C)
   darkTextSecondary: '#D4CDF4',
   darkTextMuted: '#A8A0CB',
@@ -135,6 +141,8 @@ export interface ThemeColors {
   statusSuccess: string;
   statusWarning: string;
   statusDanger: string;
+  debit: string;
+  credit: string;
 
   // Controls, chrome, overlays
   divider: string;
@@ -216,6 +224,8 @@ export const LightColors: ThemeColors = {
   statusSuccess: Palette.violetDeep,
   statusWarning: Palette.blushDeep,
   statusDanger: Palette.blushDeep,
+  debit: Palette.lightDebitText,
+  credit: Palette.lightCreditText,
 
   divider: 'rgba(41, 39, 71, 0.09)',
   borderSubtle: Palette.lavender,
@@ -295,6 +305,8 @@ export const DarkColors: ThemeColors = {
   statusSuccess: Palette.darkSuccessText,
   statusWarning: Palette.darkWarningText,
   statusDanger: Palette.darkBlushText,
+  debit: Palette.darkDebitText,
+  credit: Palette.darkCreditText,
 
   divider: 'rgba(201, 192, 240, 0.14)',
   borderSubtle: Palette.obsidianBorder,

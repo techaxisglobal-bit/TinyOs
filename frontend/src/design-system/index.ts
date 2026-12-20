@@ -12,6 +12,7 @@ export * from './components/HoldCheckInBubble';
 export * from './components/RoomBubble';
 export * from './components/TimelineItem';
 export * from './components/PaymentRipple';
+export * from './components/LedgerAmount';
 export * from './components/SkeletonShimmer';
 export * from './components/EmptyState';
 export * from './components/CloudIllustrations';

@@ -1,7 +1,7 @@
 import { BlurView } from 'expo-blur';
 import type { Tabs } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Keyboard, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   runOnJS,
@@ -19,7 +19,32 @@ import { FontFamilies, Radii, TabBarMetrics } from '../tokens';
 
 type PebbleTabBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>>[0];
 
-export function PebbleTabBar({ state, descriptors, emitter, navigateToTab }: PebbleTabBarProps) {
+export function PebbleTabBar(props: PebbleTabBarProps) {
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  return (
+    <View
+      testID="pebble-tab-bar-host"
+      pointerEvents={keyboardVisible ? 'none' : 'box-none'}
+      style={keyboardVisible ? styles.keyboardHiddenWrapper : styles.keyboardVisibleWrapper}
+    >
+      <PebbleTabBarDock {...props} />
+    </View>
+  );
+}
+
+function PebbleTabBarDock({ state, descriptors, emitter, navigateToTab }: PebbleTabBarProps) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const { colors, isDark, reduceMotion, reduceTransparency } = useTheme();
@@ -210,6 +235,15 @@ export function PebbleTabBar({ state, descriptors, emitter, navigateToTab }: Peb
 }
 
 const styles = StyleSheet.create({
+  keyboardVisibleWrapper: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  keyboardHiddenWrapper: {
+    display: 'none',
+  },
   container: {
     position: 'absolute',
     left: 16,

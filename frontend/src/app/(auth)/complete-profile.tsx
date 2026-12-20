@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, Switch, Text, View } from 'react-native';
 import type { z } from 'zod';
 
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { LegalLinksRow } from '@/components/auth/LegalLinksRow';
 import {
@@ -14,8 +15,6 @@ import {
   FontFamilies,
   GlassButton,
   GlassCard,
-  GlassInput,
-  type GlassInputHandle,
   useTheme,
 } from '@/design-system';
 import { completeProfileSchema } from '@/lib/auth/validation';
@@ -43,8 +42,8 @@ export default function CompleteProfileScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const fullNameRef = useRef<GlassInputHandle>(null);
-  const extraRef = useRef<GlassInputHandle>(null);
+  const fullNameRef = useRef<FormInputHandle>(null);
+  const extraRef = useRef<FormInputHandle>(null);
 
   const {
     control,
@@ -134,23 +133,20 @@ export default function CompleteProfileScreen() {
           control={control}
           name="fullName"
           render={({ field: { onChange, value } }) => (
-            <GlassInput
+            <FormInput
               ref={fullNameRef}
+              preset="name"
               name="complete-fullname"
               testID="complete-fullname-input"
               label={t('authFlow.fullNameLabel')}
               value={value}
               onChangeText={onChange}
-              autoCapitalize="words"
-              autoComplete="name"
-              textContentType="name"
+              nextFieldRef={accountType === 'parent' ? undefined : extraRef}
               returnKeyType={accountType === 'parent' ? 'done' : 'next'}
               blurOnSubmit={accountType === 'parent'}
               onSubmitEditing={() => {
                 if (accountType === 'parent') {
                   void handleSubmit(onSubmit)();
-                } else {
-                  extraRef.current?.focus();
                 }
               }}
               placeholder="Your full name"
@@ -164,16 +160,14 @@ export default function CompleteProfileScreen() {
             control={control}
             name="inviteCode"
             render={({ field: { onChange, value } }) => (
-              <GlassInput
+              <FormInput
                 ref={extraRef}
+                preset="inviteCode"
                 name="complete-invite-code"
                 testID="complete-invite-input"
                 label="Center Invite Code"
                 value={value ?? ''}
                 onChangeText={onChange}
-                autoCapitalize="characters"
-                autoCorrect={false}
-                autoComplete="off"
                 returnKeyType="done"
                 onSubmitEditing={() => {
                   void handleSubmit(onSubmit)();
@@ -190,16 +184,14 @@ export default function CompleteProfileScreen() {
             control={control}
             name="centerName"
             render={({ field: { onChange, value } }) => (
-              <GlassInput
+              <FormInput
                 ref={extraRef}
+                preset="organization"
                 name="complete-center-name"
                 testID="complete-center-input"
                 label={t('authFlow.centerNameLabel')}
                 value={value ?? ''}
                 onChangeText={onChange}
-                autoCapitalize="words"
-                autoComplete="organization"
-                textContentType="organizationName"
                 returnKeyType="done"
                 onSubmitEditing={() => {
                   void handleSubmit(onSubmit)();

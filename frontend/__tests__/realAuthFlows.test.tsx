@@ -409,6 +409,34 @@ describe('Google & Apple Sign-In, Profile Completion, and Settings Account Contr
         expect(signInAppleShown.getByText(/Unsupported provider: provider is not enabled/)).toBeTruthy();
         expect(signInAppleShown.getByText(/EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID/)).toBeTruthy();
       });
+
+      // Simulate iOS Google cancel (-5) staying silent, then Supabase nonce mismatch showing raw error details
+      (GoogleSignin.signIn as jest.Mock).mockRejectedValueOnce({ code: '-5', message: 'Canceled' });
+      await act(async () => {
+        const iosCancelRes = await useAuthStore.getState().signInWithOAuth('google');
+        expect(iosCancelRes).toEqual({ ok: false, canceled: true });
+      });
+
+      (GoogleSignin.signIn as jest.Mock).mockResolvedValueOnce({
+        type: 'success',
+        data: { idToken: 'ios-tok-1', user: { id: 'g-ios', name: 'Sam', email: 'sam@gmail.com' } },
+      });
+      jest.spyOn(supabase.auth, 'signInWithIdToken').mockResolvedValueOnce({
+        data: { user: null as never, session: null as never },
+        error: {
+          name: 'AuthApiError',
+          code: 'validation_failed',
+          status: 400,
+          message: 'Passed nonce and nonce in id_token should either both exist or not',
+        } as never,
+      });
+      await fireEvent.press(signInAppleShown.getByTestId('oauth-google-btn'));
+      await waitFor(() => {
+        expect(signInAppleShown.getByText(/Sign-in nonce verification failed/i)).toBeTruthy();
+        expect(
+          signInAppleShown.getByText(/Passed nonce and nonce in id_token should either both exist or not/)
+        ).toBeTruthy();
+      });
       await signInAppleShown.unmount();
 
       (AppleAuthentication.isAvailableAsync as jest.Mock).mockResolvedValueOnce(false);

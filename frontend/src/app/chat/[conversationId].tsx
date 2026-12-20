@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { KeyboardAwareScreen } from '@/components/KeyboardAwareScreen';
+import { KeyboardScreen } from '@/components/KeyboardScreen';
 import {
   EmptyState,
   FontFamilies,
@@ -190,8 +190,10 @@ function ChatThreadContent({
         maxToRenderPerBatch={12}
         windowSize={7}
         removeClippedSubviews={Platform.OS === 'android'}
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         keyboardShouldPersistTaps="handled"
+        contentInsetAdjustmentBehavior="automatic"
+        automaticallyAdjustKeyboardInsets={false}
         bounces={Platform.OS === 'ios'}
         alwaysBounceVertical={Platform.OS === 'ios'}
         overScrollMode="auto"
@@ -238,6 +240,9 @@ function ChatThreadContent({
           autoCapitalize="sentences"
           returnKeyType="send"
           blurOnSubmit={false}
+          onFocus={() => {
+            requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
+          }}
           onSubmitEditing={handleSubmit}
           style={[styles.input, { color: colors.textPrimary }]}
         />
@@ -316,7 +321,7 @@ export default function ChatThreadScreen() {
   }
 
   return (
-    <KeyboardAwareScreen scrollable={false} applyTopSafeArea={false}>
+    <KeyboardScreen scrollable={false} applyTopSafeArea={false}>
       <ChatThreadContent
         conversationTitle={conversation.title ?? 'Conversation'}
         threadMessages={threadMessages}
@@ -325,7 +330,7 @@ export default function ChatThreadScreen() {
         onChangeDraft={setDraft}
         onSend={handleSend}
       />
-    </KeyboardAwareScreen>
+    </KeyboardScreen>
   );
 }
 
@@ -366,6 +371,8 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     minHeight: 44,
+    maxHeight: 112,
+    paddingVertical: 10,
     fontFamily: FontFamilies.regular,
     fontSize: 15,
   },

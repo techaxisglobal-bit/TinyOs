@@ -3,6 +3,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { KeyboardModal } from '@/components/KeyboardModal';
 import { ScreenSectionShell } from '@/components/ScreenShell';
 import {
@@ -10,8 +11,7 @@ import {
   FontFamilies,
   GlassButton,
   GlassCard,
-  GlassInput,
-  type GlassInputHandle,
+  LedgerAmount,
   PaymentRipple,
   useTheme,
 } from '@/design-system';
@@ -43,8 +43,8 @@ export default function DirectorBillingScreen() {
   const [discountDollars, setDiscountDollars] = useState('0');
   const [prorationDollars, setProrationDollars] = useState('0');
   const [lastPayment, setLastPayment] = useState<{ payment: Payment; invoiceNumber: string } | null>(null);
-  const discountRef = useRef<GlassInputHandle>(null);
-  const prorationRef = useRef<GlassInputHandle>(null);
+  const discountRef = useRef<FormInputHandle>(null);
+  const prorationRef = useRef<FormInputHandle>(null);
 
   const collectedCents = invoices
     .filter((i) => i.status === 'paid')
@@ -95,18 +95,27 @@ export default function DirectorBillingScreen() {
           <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>
             {t('director.collectedMtd')}
           </Text>
-          <Text style={[styles.kpiVal, { color: colors.statusSuccess }]}>
-            ${(collectedCents / 100).toFixed(0)}
-          </Text>
+          <LedgerAmount
+            testID="director-collected-amount"
+            amountCents={collectedCents}
+            kind="collected"
+            showSign={false}
+            accessibilityPrefix={t('director.collectedMtd')}
+            style={styles.kpiVal}
+          />
         </GlassCard>
         <GlassCard elevated style={styles.flex}>
           <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>
             {t('director.outstanding')}
           </Text>
-          <Text style={[styles.kpiVal, { color: colors.brandPinkText }]}>
-            ${(outstandingCents / 100).toFixed(0)}
-          </Text>
-          <Text style={[styles.kpiSub, { color: colors.statusDanger }]}>
+          <LedgerAmount
+            testID="director-outstanding-amount"
+            amountCents={outstandingCents}
+            kind="balance"
+            accessibilityPrefix={t('director.outstanding')}
+            style={styles.kpiVal}
+          />
+          <Text style={[styles.kpiSub, { color: overdueCount > 0 ? colors.debit : colors.credit }]}>
             {t('director.overdueCount', { count: overdueCount })}
           </Text>
         </GlassCard>
@@ -159,9 +168,19 @@ export default function DirectorBillingScreen() {
                   <Text style={[styles.title, { color: colors.textPrimary }]}>
                     {inv.invoiceNumber} · {child?.firstName} {child?.lastName}
                   </Text>
-                  <Text style={[styles.sub, { color: colors.textSecondary }]}>
-                    ${(inv.totalCents / 100).toFixed(2)} · {t(`billing.${inv.status}`)} · Due {inv.dueDate}
-                  </Text>
+                  <View style={styles.invMetaRow}>
+                    <LedgerAmount
+                      testID={`director-invoice-amount-${inv.id}`}
+                      amountCents={inv.totalCents}
+                      kind={inv.status === 'paid' ? 'collected' : 'balance'}
+                      showSign={false}
+                      accessibilityPrefix={inv.status === 'paid' ? 'Paid invoice' : 'Invoice owed'}
+                      style={styles.invAmt}
+                    />
+                    <Text style={[styles.sub, { color: colors.textSecondary }]}>
+                      · {t(`billing.${inv.status}`)} · Due {inv.dueDate}
+                    </Text>
+                  </View>
                 </View>
                 {inv.status !== 'paid' ? (
                   <GlassButton
@@ -189,14 +208,24 @@ export default function DirectorBillingScreen() {
                   {entry.entryType.toUpperCase()} · Key: {entry.idempotencyKey}
                 </Text>
               </View>
-              <Text
-                style={[
-                  styles.amt,
-                  { color: entry.amountCents < 0 ? colors.statusSuccess : colors.textPrimary },
-                ]}
-              >
-                {entry.amountCents < 0 ? '-' : '+'}${(Math.abs(entry.amountCents) / 100).toFixed(2)}
-              </Text>
+              <View style={styles.ledgerAmountsCol}>
+                <LedgerAmount
+                  testID={`director-ledger-amount-${entry.id}`}
+                  amountCents={entry.amountCents}
+                  entryType={entry.entryType}
+                  style={styles.amt}
+                />
+                <View style={styles.runningBalanceRow}>
+                  <Text style={[styles.balancePrefix, { color: colors.textMuted }]}>Bal</Text>
+                  <LedgerAmount
+                    testID={`director-ledger-balance-${entry.id}`}
+                    amountCents={entry.balanceAfterCents}
+                    kind="balance"
+                    accessibilityPrefix="Running balance"
+                    style={styles.balanceSub}
+                  />
+                </View>
+              </View>
             </View>
           </GlassCard>
         );
@@ -207,28 +236,24 @@ export default function DirectorBillingScreen() {
             <Text style={[styles.title, { color: colors.textPrimary }]}>
               {t('director.generateInvoice')} (Milo Lin)
             </Text>
-            <GlassInput
+            <FormInput
               ref={discountRef}
+              preset="numeric"
+              keyboardType="numeric"
               name="invoice-discount"
               label="Sibling / Scholarship Discount ($)"
               value={discountDollars}
               onChangeText={setDiscountDollars}
-              keyboardType="numeric"
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="next"
-              blurOnSubmit={false}
-              onSubmitEditing={() => prorationRef.current?.focus()}
+              nextFieldRef={prorationRef}
             />
-            <GlassInput
+            <FormInput
               ref={prorationRef}
+              preset="numeric"
+              keyboardType="numeric"
               name="invoice-proration"
               label="Proration Adjustment ($)"
               value={prorationDollars}
               onChangeText={setProrationDollars}
-              keyboardType="numeric"
-              autoCapitalize="none"
-              autoCorrect={false}
               returnKeyType="done"
               onSubmitEditing={handleGenerate}
             />
@@ -260,8 +285,14 @@ const styles = StyleSheet.create({
   ledgerHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   title: { fontFamily: FontFamilies.bold, fontSize: 14 },
+  invMetaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5, marginTop: 2 },
+  invAmt: { fontFamily: FontFamilies.extrabold, fontSize: 13 },
   sub: { fontFamily: FontFamilies.regular, fontSize: 12, marginTop: 2 },
+  ledgerAmountsCol: { alignItems: 'flex-end', gap: 2 },
   amt: { fontFamily: FontFamilies.extrabold, fontSize: 15, fontVariant: ['tabular-nums'] },
+  runningBalanceRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  balancePrefix: { fontFamily: FontFamilies.medium, fontSize: 11 },
+  balanceSub: { fontFamily: FontFamilies.semibold, fontSize: 11 },
   modalActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   modalBtn: { flexGrow: 1, minWidth: 110 },
 });

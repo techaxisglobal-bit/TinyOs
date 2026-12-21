@@ -249,6 +249,14 @@ export interface AppUser {
     email: boolean;
     sms: boolean;
     emergencyBypass: boolean;
+    announcements?: boolean;
+    messages?: boolean;
+    attendance?: boolean;
+    reports?: boolean;
+    incidents?: boolean;
+    meetings?: boolean;
+    billing?: boolean;
+    ratioAlerts?: boolean;
   };
 }
 

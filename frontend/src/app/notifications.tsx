@@ -221,9 +221,9 @@ export default function NotificationsCenterModal() {
         windowSize={7}
         removeClippedSubviews={Platform.OS === 'android'}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-        contentInsetAdjustmentBehavior="automatic"
-        automaticallyAdjustKeyboardInsets={false}
+        keyboardDismissMode="on-drag"
+        contentInsetAdjustmentBehavior="never"
+        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
         bounces={Platform.OS === 'ios'}
         alwaysBounceVertical={Platform.OS === 'ios'}
         overScrollMode="auto"

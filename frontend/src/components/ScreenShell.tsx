@@ -443,6 +443,7 @@ export function ScreenListShell<ItemT>({
 
   return (
     <KeyboardAvoidingView
+      enabled={Platform.OS !== 'ios'}
       style={[styles.flex, { backgroundColor: surfaceBg, paddingTop: topSafeInset }]}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
@@ -463,9 +464,9 @@ export function ScreenListShell<ItemT>({
         getItemLayout={getItemLayout}
         style={[styles.flex, { backgroundColor: surfaceBg }]}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-        contentInsetAdjustmentBehavior="automatic"
-        automaticallyAdjustKeyboardInsets={false}
+        keyboardDismissMode="on-drag"
+        contentInsetAdjustmentBehavior="never"
+        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
         bounces={Platform.OS === 'ios'}
         alwaysBounceVertical={Platform.OS === 'ios'}
         overScrollMode="auto"
@@ -567,6 +568,7 @@ export function ScreenSectionShell<ItemT, SectionT>({
 
   return (
     <KeyboardAvoidingView
+      enabled={Platform.OS !== 'ios'}
       style={[styles.flex, { backgroundColor: surfaceBg, paddingTop: topSafeInset }]}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
@@ -579,9 +581,9 @@ export function ScreenSectionShell<ItemT, SectionT>({
         extraData={extraData}
         style={[styles.flex, { backgroundColor: surfaceBg }]}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-        contentInsetAdjustmentBehavior="automatic"
-        automaticallyAdjustKeyboardInsets={false}
+        keyboardDismissMode="on-drag"
+        contentInsetAdjustmentBehavior="never"
+        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
         bounces={Platform.OS === 'ios'}
         alwaysBounceVertical={Platform.OS === 'ios'}
         overScrollMode="auto"

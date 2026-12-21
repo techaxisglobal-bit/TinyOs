@@ -97,7 +97,7 @@ describe('Layout, Input, and Keyboard Fixes', () => {
     expect(multiRef.current).toBeTruthy();
   });
 
-  it('renders KeyboardFormView with keyboardShouldPersistTaps="handled", platform keyboardDismissMode, and no full-screen Keyboard.dismiss Pressable wrapper', async () => {
+  it('renders KeyboardFormView with keyboardShouldPersistTaps="handled", clean on-drag dismiss, and no full-screen Keyboard.dismiss Pressable wrapper', async () => {
     const { container, getByTestId } = await render(
       <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
         <KeyboardFormView>
@@ -106,11 +106,10 @@ describe('Layout, Input, and Keyboard Fixes', () => {
       </SafeAreaProvider>
     );
 
-    const expectedDismissMode = RN.Platform.OS === 'ios' ? 'interactive' : 'on-drag';
     const scrollViews = container.queryAll(
       (node) =>
         node.props.keyboardShouldPersistTaps === 'handled' &&
-        node.props.keyboardDismissMode === expectedDismissMode
+        node.props.keyboardDismissMode === 'on-drag'
     );
     expect(scrollViews.length).toBeGreaterThanOrEqual(1);
 
@@ -464,11 +463,13 @@ describe('Safe Area, Tab Bar Clearance, Alert Positioning, and Saplings Screen L
       for (const platform of ['ios', 'android'] as const) {
         Object.defineProperty(RN.Platform, 'OS', { configurable: true, value: platform });
         const capturedBehaviors: unknown[] = [];
+        const capturedEnabled: unknown[] = [];
         const origRender = RN.KeyboardAvoidingView.prototype.render;
         const kbdRenderSpy = jest
           .spyOn(RN.KeyboardAvoidingView.prototype, 'render')
           .mockImplementation(function (this: RN.KeyboardAvoidingView) {
             capturedBehaviors.push(this.props.behavior);
+            capturedEnabled.push(this.props.enabled);
             return origRender.call(this);
           });
 
@@ -483,12 +484,14 @@ describe('Safe Area, Tab Bar Clearance, Alert Positioning, and Saplings Screen L
         kbdRenderSpy.mockRestore();
 
         expect(capturedBehaviors[0]).toBe(platform === 'ios' ? 'padding' : 'height');
+        expect(capturedEnabled[0]).toBe(platform !== 'ios');
 
-        const expectedDismissMode = platform === 'ios' ? 'interactive' : 'on-drag';
         const scrollers = view.container.queryAll(
           (node) =>
             node.props.keyboardShouldPersistTaps === 'handled' &&
-            node.props.keyboardDismissMode === expectedDismissMode
+            node.props.keyboardDismissMode === 'on-drag' &&
+            node.props.contentInsetAdjustmentBehavior === 'never' &&
+            node.props.automaticallyAdjustKeyboardInsets === (platform === 'ios')
         );
         expect(scrollers.length).toBeGreaterThanOrEqual(1);
 
@@ -693,10 +696,9 @@ describe('Safe Area, Tab Bar Clearance, Alert Positioning, and Saplings Screen L
       const list = view.getByTestId(screen.testID);
       expect(list).toBeTruthy();
       expect(list.props.keyboardShouldPersistTaps).toBe('handled');
-      expect(list.props.keyboardDismissMode).toBe(
-        RN.Platform.OS === 'ios' ? 'interactive' : 'on-drag'
-      );
-      expect(list.props.automaticallyAdjustKeyboardInsets).toBe(false);
+      expect(list.props.keyboardDismissMode).toBe('on-drag');
+      expect(list.props.contentInsetAdjustmentBehavior).toBe('never');
+      expect(list.props.automaticallyAdjustKeyboardInsets).toBe(RN.Platform.OS === 'ios');
       expect(list.props.bounces).toBe(RN.Platform.OS === 'ios');
       expect(list.props.overScrollMode).toBe('auto');
       expect(list.props.refreshControl).toBeTruthy();

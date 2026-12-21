@@ -34,6 +34,10 @@ import {
 } from '@/lib/demoSeed';
 import '@/lib/i18n';
 import {
+  dispatchPushNotification,
+  formatNotificationRelativeTime,
+} from '@/lib/notifications';
+import {
   enqueueOfflineMutation,
   flushOfflineQueue,
   readOfflineQueue,
@@ -226,10 +230,19 @@ interface AppState {
     dateLabel: string;
     timeRange: string;
     location: string;
+    classroomId?: string | null;
     category: CalendarEvent['category'];
     description: string;
   }) => void;
   toggleEventRsvp: (eventId: string) => void;
+  appendLocalNotification: (
+    notif: Omit<AppNotification, 'id' | 'timeLabel' | 'unread'> & {
+      id?: string;
+      timeLabel?: string;
+      unread?: boolean;
+    }
+  ) => void;
+  upsertRemoteNotifications: (items: AppNotification[]) => void;
   markNotificationRead: (notificationId: string) => void;
   markAllNotificationsRead: () => void;
   addManagedUser: (input: {
@@ -494,22 +507,42 @@ export const useAppStore = create<AppState>((set, get) => ({
   setActiveChildId: (childId) => set({ activeChildId: childId }),
   setActiveClassroomId: (classroomId) => set({ activeClassroomId: classroomId }),
 
-  updateNotificationPrefs: (patch) =>
-    set((state) => {
-      if (!state.currentUser) return state;
-      const { quietHoursStart, quietHoursEnd, ...notifPatch } = patch;
-      return {
-        currentUser: {
-          ...state.currentUser,
-          quietHoursStart: quietHoursStart ?? state.currentUser.quietHoursStart,
-          quietHoursEnd: quietHoursEnd ?? state.currentUser.quietHoursEnd,
-          notificationPreferences: {
-            ...state.currentUser.notificationPreferences,
-            ...notifPatch,
-          },
-        },
-      };
-    }),
+  updateNotificationPrefs: (patch) => {
+    const state = get();
+    if (!state.currentUser) return;
+    const { quietHoursStart, quietHoursEnd, ...notifPatch } = patch;
+    const nextPrefs = {
+      ...state.currentUser.notificationPreferences,
+      ...notifPatch,
+    };
+    const nextQuietStart = quietHoursStart ?? state.currentUser.quietHoursStart;
+    const nextQuietEnd = quietHoursEnd ?? state.currentUser.quietHoursEnd;
+    const userId = state.currentUser.id;
+    set({
+      currentUser: {
+        ...state.currentUser,
+        quietHoursStart: nextQuietStart,
+        quietHoursEnd: nextQuietEnd,
+        notificationPreferences: nextPrefs,
+      },
+    });
+    if (isSupabaseConfigured && isUuid(userId) && !process.env.JEST_WORKER_ID) {
+      void hasActiveSupabaseSession().then((active) => {
+        if (!active) return;
+        void supabase
+          .from('users')
+          .update({
+            quiet_hours_start: nextQuietStart ?? null,
+            quiet_hours_end: nextQuietEnd ?? null,
+            notification_preferences: {
+              ...nextPrefs,
+              emergency_bypass: nextPrefs.emergencyBypass,
+            },
+          })
+          .eq('id', userId);
+      });
+    }
+  },
 
   addClassroom: (input) =>
     set((state) => {
@@ -881,17 +914,44 @@ export const useAppStore = create<AppState>((set, get) => ({
       };
     }),
 
-  assignStaffToRoom: (classroomId, delta) =>
-    set((state) => {
-      if (!guardRoleAction(state.currentUser, 'manage_classrooms')) return state;
-      return {
-        classrooms: state.classrooms.map((c) =>
-          c.id === classroomId
-            ? { ...c, activeStaffCount: Math.max(1, c.activeStaffCount + delta) }
-            : c
-        ),
-      };
-    }),
+  assignStaffToRoom: (classroomId, delta) => {
+    const state = get();
+    if (!guardRoleAction(state.currentUser, 'manage_classrooms')) return;
+    const targetRoom = state.classrooms.find((c) => c.id === classroomId);
+    if (!targetRoom) return;
+    const prevOver = computeClassroomRatio(targetRoom, state.attendance).isOverRatio;
+    const updatedRoom: Classroom = {
+      ...targetRoom,
+      activeStaffCount: Math.max(1, targetRoom.activeStaffCount + delta),
+    };
+    const nextRatio = computeClassroomRatio(updatedRoom, state.attendance);
+    set({
+      classrooms: state.classrooms.map((c) => (c.id === classroomId ? updatedRoom : c)),
+    });
+    if (!prevOver && nextRatio.isOverRatio) {
+      const centerId = resolveActiveCenterId(state);
+      const alertTitle = `Ratio Alert · ${updatedRoom.name}`;
+      const alertBody = `${nextRatio.presentCount} children present with ${updatedRoom.activeStaffCount} staff (target 1:${updatedRoom.targetRatioChildren}).`;
+      get().appendLocalNotification({
+        roleTarget: 'director',
+        title: alertTitle,
+        body: alertBody,
+        category: 'alert',
+        route: '/(center)/pulse',
+      });
+      void dispatchPushNotification({
+        organizationId: centerId,
+        target: { scope: 'directors', includeSender: true },
+        title: alertTitle,
+        body: alertBody,
+        priority: 'emergency',
+        eventKey: 'ratio_alert',
+        category: 'alert',
+        channelId: 'urgent',
+        data: { route: '/(center)/pulse', classroomId },
+      });
+    }
+  },
 
   checkInChild: (childId, method) => {
     const state = get();
@@ -932,6 +992,46 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
     if (state.isOnline) {
       get().syncOfflineQueue();
+    }
+
+    const centerId = resolveActiveCenterId(state);
+    void dispatchPushNotification({
+      organizationId: centerId,
+      target: { scope: 'child_guardians', childId },
+      title: `${child.firstName} Checked In`,
+      body: `${child.firstName} arrived safely and is checked in.`,
+      eventKey: 'attendance',
+      category: 'reminder',
+      channelId: 'reports',
+      data: { route: '/(parent)/today', childId },
+    });
+
+    const room = state.classrooms.find((c) => c.id === child.classroomId);
+    if (room) {
+      const prevOver = computeClassroomRatio(room, state.attendance).isOverRatio;
+      const nextRatio = computeClassroomRatio(room, nextAttendance);
+      if (!prevOver && nextRatio.isOverRatio) {
+        const alertTitle = `Ratio Alert · ${room.name}`;
+        const alertBody = `${nextRatio.presentCount} children present with ${room.activeStaffCount} staff (target 1:${room.targetRatioChildren}).`;
+        get().appendLocalNotification({
+          roleTarget: 'director',
+          title: alertTitle,
+          body: alertBody,
+          category: 'alert',
+          route: '/(center)/pulse',
+        });
+        void dispatchPushNotification({
+          organizationId: centerId,
+          target: { scope: 'directors', includeSender: true },
+          title: alertTitle,
+          body: alertBody,
+          priority: 'emergency',
+          eventKey: 'ratio_alert',
+          category: 'alert',
+          channelId: 'urgent',
+          data: { route: '/(center)/pulse', classroomId: room.id },
+        });
+      }
     }
   },
 
@@ -976,6 +1076,16 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (state.isOnline) {
       get().syncOfflineQueue();
     }
+    void dispatchPushNotification({
+      organizationId: resolveActiveCenterId(state),
+      target: { scope: 'child_guardians', childId },
+      title: `${child.firstName} Checked Out`,
+      body: `${child.firstName} has been signed out for the day.`,
+      eventKey: 'attendance',
+      category: 'reminder',
+      channelId: 'reports',
+      data: { route: '/(parent)/today', childId },
+    });
   },
 
   reportParentAbsence: (childId, reason) => {
@@ -1002,6 +1112,30 @@ export const useAppStore = create<AppState>((set, get) => ({
       ...state.attendance.filter((a) => !(a.childId === childId && a.attendanceDate === today)),
     ];
     set({ attendance: nextAttendance });
+    const room = state.classrooms.find((c) => c.id === child.classroomId);
+    const absenceTitle = `Absence Notice · ${child.firstName}`;
+    const absenceBody = `${child.firstName} will be absent today${room ? ` (${room.name})` : ''}: ${reason.trim()}`;
+    get().appendLocalNotification({
+      roleTarget: 'teacher',
+      title: absenceTitle,
+      body: absenceBody,
+      category: 'alert',
+      route: '/(teacher)/room',
+    });
+    void dispatchPushNotification({
+      organizationId: resolveActiveCenterId(state),
+      target: { scope: 'child_staff', childId },
+      title: absenceTitle,
+      body: absenceBody,
+      eventKey: 'absence',
+      category: 'alert',
+      channelId: 'reports',
+      routeByRole: {
+        teacher: '/(teacher)/room',
+        director: '/(center)/pulse',
+      },
+      data: { childId, classroomId: child.classroomId },
+    });
   },
 
   syncOfflineQueue: async () => {
@@ -1248,6 +1382,52 @@ export const useAppStore = create<AppState>((set, get) => ({
           workspaceLoadError: null,
         };
       });
+
+      const currentUserId = get().currentUser?.id;
+      if (currentUserId && isUuid(currentUserId) && hasCallableMethod(supabase.from('notifications'), 'select')) {
+        const notifRes = await supabase
+          .from('notifications')
+          .select('id, title, body, type, data, payload, read_at, created_at')
+          .eq('user_id', currentUserId)
+          .order('created_at', { ascending: false })
+          .limit(50);
+        if (!notifRes.error && Array.isArray(notifRes.data)) {
+          const mapped: AppNotification[] = (
+            notifRes.data as {
+              id: string;
+              title: string;
+              body: string;
+              type?: string | null;
+              data?: Record<string, unknown> | null;
+              payload?: Record<string, unknown> | null;
+              read_at?: string | null;
+              created_at?: string | null;
+            }[]
+          ).map((row) => {
+            const meta = (row.data ?? row.payload ?? {}) as Record<string, unknown>;
+            const rawCat = typeof meta.category === 'string' ? meta.category : '';
+            const category: AppNotification['category'] =
+              rawCat === 'achievement' || rawCat === 'message' || rawCat === 'reminder' || rawCat === 'alert'
+                ? rawCat
+                : row.type === 'message'
+                  ? 'message'
+                  : row.type === 'incident' || row.type === 'announcement' || row.type === 'ratio_alert' || row.type === 'absence'
+                    ? 'alert'
+                    : 'reminder';
+            return {
+              id: row.id,
+              roleTarget: get().currentUser?.role ?? 'all',
+              title: row.title,
+              body: row.body,
+              timeLabel: formatNotificationRelativeTime(row.created_at),
+              category,
+              unread: !row.read_at,
+              route: typeof meta.route === 'string' ? meta.route : undefined,
+            };
+          });
+          get().upsertRemoteNotifications(mapped);
+        }
+      }
     } catch (err) {
       set({
         workspaceLoading: false,
@@ -1303,27 +1483,62 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (state.isOnline) {
       get().syncOfflineQueue();
     }
+
+    const centerId = resolveActiveCenterId(state);
+    for (const log of newLogs) {
+      const child = state.children.find((c) => c.id === log.childId);
+      const childName = child?.firstName ?? 'Your child';
+      const isIncident = log.type === 'incident';
+      void dispatchPushNotification({
+        organizationId: centerId,
+        target: { scope: 'child_guardians', childId: log.childId },
+        title: isIncident ? `Incident Report · ${childName}` : `${log.title} · ${childName}`,
+        body: isIncident
+          ? `${log.notes ? `${log.notes} — ` : ''}Tap to review and acknowledge.`
+          : log.notes?.trim() || `New ${log.type.replace('_', ' ')} update logged for ${childName}.`,
+        priority: isIncident ? 'emergency' : 'normal',
+        eventKey: isIncident ? 'incident' : 'observation',
+        category: isIncident ? 'alert' : 'reminder',
+        channelId: isIncident ? 'urgent' : 'reports',
+        data: { route: '/(parent)/today', childId: log.childId, logId: log.id },
+      });
+    }
   },
 
-  acknowledgeIncident: (logId) =>
-    set((state) => {
-      if (!guardRoleAction(state.currentUser, 'acknowledge_incident')) return state;
-      const targetLog = state.activityLogs.find((l) => l.id === logId);
-      if (!targetLog) return state;
-      const targetChild = state.children.find((c) => c.id === targetLog.childId);
-      if (state.currentUser && !canAccessChild(state.currentUser, targetChild)) return state;
-      return {
-        activityLogs: state.activityLogs.map((l) =>
-          l.id === logId
-            ? {
-                ...l,
-                acknowledgedBy: state.currentUser?.id ?? 'parent',
-                acknowledgedAt: new Date().toISOString(),
-              }
-            : l
-        ),
-      };
-    }),
+  acknowledgeIncident: (logId) => {
+    const state = get();
+    if (!guardRoleAction(state.currentUser, 'acknowledge_incident')) return;
+    const targetLog = state.activityLogs.find((l) => l.id === logId);
+    if (!targetLog) return;
+    const targetChild = state.children.find((c) => c.id === targetLog.childId);
+    if (state.currentUser && !canAccessChild(state.currentUser, targetChild)) return;
+    set({
+      activityLogs: state.activityLogs.map((l) =>
+        l.id === logId
+          ? {
+              ...l,
+              acknowledgedBy: state.currentUser?.id ?? 'parent',
+              acknowledgedAt: new Date().toISOString(),
+            }
+          : l
+      ),
+    });
+    const childName = targetChild?.firstName ?? 'Child';
+    void dispatchPushNotification({
+      organizationId: resolveActiveCenterId(state),
+      target: { scope: 'child_staff', childId: targetLog.childId },
+      title: `Incident Acknowledged · ${childName}`,
+      body: `${state.currentUser?.fullName ?? 'Parent'} acknowledged "${targetLog.title}".`,
+      eventKey: 'incident_ack',
+      category: 'reminder',
+      channelId: 'reports',
+      routeByRole: {
+        teacher: '/(teacher)/room',
+        director: '/(center)/pulse',
+      },
+      data: { childId: targetLog.childId, logId },
+    });
+  },
 
   sendEndOfDayReports: (classroomId) => {
     const state = get();
@@ -1359,35 +1574,58 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
 
     set({ activityLogs: [...summaryLogs, ...state.activityLogs] });
+    const centerId = resolveActiveCenterId(state);
+    for (const summary of summaryLogs) {
+      void dispatchPushNotification({
+        organizationId: centerId,
+        target: { scope: 'child_guardians', childId: summary.childId },
+        title: summary.title,
+        body: summary.notes ?? 'Your child’s daily report is ready.',
+        eventKey: 'eod_report',
+        category: 'reminder',
+        channelId: 'reports',
+        data: { route: '/(parent)/today', childId: summary.childId },
+      });
+    }
     return summaryLogs.length;
   },
 
-  sendMessage: (conversationId, body) =>
-    set((state) => {
-      const trimmed = body.trim();
-      if (!trimmed || !state.currentUser) return state;
-      const conv = state.conversations.find((c) => c.id === conversationId);
-      if (!canAccessConversation(state.currentUser, conv)) return state;
-      const msg: ChatMessage = {
-        id: `msg-${Date.now()}`,
-        organizationId: state.organization.id,
-        conversationId,
-        senderId: state.currentUser.id,
-        senderName: state.currentUser.fullName,
-        senderRole: state.currentUser.role,
-        body: trimmed,
-        readBy: [state.currentUser.id],
-        createdAt: new Date().toISOString(),
-      };
-      return {
-        messages: [...state.messages, msg],
-        conversations: state.conversations.map((c) =>
-          c.id === conversationId
-            ? { ...c, lastMessageAt: msg.createdAt, lastMessagePreview: trimmed }
-            : c
-        ),
-      };
-    }),
+  sendMessage: (conversationId, body) => {
+    const state = get();
+    const trimmed = body.trim();
+    if (!trimmed || !state.currentUser) return;
+    const conv = state.conversations.find((c) => c.id === conversationId);
+    if (!canAccessConversation(state.currentUser, conv)) return;
+    const msg: ChatMessage = {
+      id: `msg-${Date.now()}`,
+      organizationId: state.organization.id,
+      conversationId,
+      senderId: state.currentUser.id,
+      senderName: state.currentUser.fullName,
+      senderRole: state.currentUser.role,
+      body: trimmed,
+      readBy: [state.currentUser.id],
+      createdAt: new Date().toISOString(),
+    };
+    set({
+      messages: [...state.messages, msg],
+      conversations: state.conversations.map((c) =>
+        c.id === conversationId
+          ? { ...c, lastMessageAt: msg.createdAt, lastMessagePreview: trimmed }
+          : c
+      ),
+    });
+    void dispatchPushNotification({
+      organizationId: resolveActiveCenterId(state),
+      target: { scope: 'conversation', conversationId },
+      title: state.currentUser.fullName,
+      body: trimmed.length > 140 ? `${trimmed.slice(0, 137)}...` : trimmed,
+      eventKey: 'message',
+      category: 'message',
+      channelId: 'messages',
+      data: { route: `/chat/${conversationId}`, conversationId },
+    });
+  },
 
   markConversationRead: (conversationId) =>
     set((state) => {
@@ -1407,32 +1645,60 @@ export const useAppStore = create<AppState>((set, get) => ({
       };
     }),
 
-  postAnnouncement: (input) =>
-    set((state) => {
-      if (!guardRoleAction(state.currentUser, 'post_announcement')) return state;
-      if (
-        state.currentUser?.role === 'teacher' &&
-        (!input.classroomId || !canAccessClassroom(state.currentUser, input.classroomId))
-      ) {
-        return state;
-      }
-      return {
-        announcements: [
-          {
-            id: `ann-${Date.now()}`,
-            organizationId: state.organization.id,
-            classroomId: input.classroomId ?? null,
-            authorId: state.currentUser?.id ?? 'director',
-            authorName: state.currentUser?.fullName ?? 'Director',
-            title: input.title.trim(),
-            body: input.body.trim(),
-            priority: input.priority,
-            publishedAt: new Date().toISOString(),
-          },
-          ...state.announcements,
-        ],
-      };
-    }),
+  postAnnouncement: (input) => {
+    const state = get();
+    if (!guardRoleAction(state.currentUser, 'post_announcement')) return;
+    if (
+      state.currentUser?.role === 'teacher' &&
+      (!input.classroomId || !canAccessClassroom(state.currentUser, input.classroomId))
+    ) {
+      return;
+    }
+    const cleanTitle = input.title.trim();
+    const cleanBody = input.body.trim();
+    const announcement: Announcement = {
+      id: `ann-${Date.now()}`,
+      organizationId: state.organization.id,
+      classroomId: input.classroomId ?? null,
+      authorId: state.currentUser?.id ?? 'director',
+      authorName: state.currentUser?.fullName ?? 'Director',
+      title: cleanTitle,
+      body: cleanBody,
+      priority: input.priority,
+      publishedAt: new Date().toISOString(),
+    };
+    set({
+      announcements: [announcement, ...state.announcements],
+    });
+    const roomName = input.classroomId
+      ? state.classrooms.find((r) => r.id === input.classroomId)?.name
+      : null;
+    get().appendLocalNotification({
+      roleTarget: 'all',
+      title: roomName ? `${roomName} · ${cleanTitle}` : cleanTitle,
+      body: cleanBody,
+      category: 'alert',
+      route: '/notifications',
+    });
+    void dispatchPushNotification({
+      organizationId: resolveActiveCenterId(state),
+      target: input.classroomId
+        ? { scope: 'classroom', classroomId: input.classroomId }
+        : { scope: 'org_all' },
+      title: roomName ? `${roomName} Announcement · ${cleanTitle}` : cleanTitle,
+      body: cleanBody,
+      priority: input.priority,
+      eventKey: 'announcement',
+      category: 'alert',
+      channelId: input.priority === 'emergency' ? 'urgent' : 'meetings',
+      routeByRole: {
+        parent: '/(parent)/messages',
+        teacher: '/(teacher)/messages',
+        director: '/director-messages',
+      },
+      data: { announcementId: announcement.id, classroomId: input.classroomId ?? null },
+    });
+  },
 
   createFeePlan: (input) =>
     set((state) => {
@@ -1453,57 +1719,67 @@ export const useAppStore = create<AppState>((set, get) => ({
       };
     }),
 
-  createInvoice: (input) =>
-    set((state) => {
-      if (!guardRoleAction(state.currentUser, 'create_invoice')) return state;
-      const plan = state.feePlans.find((f) => f.id === input.feePlanId);
-      const child = state.children.find((c) => c.id === input.childId);
-      if (!plan || !child) return state;
+  createInvoice: (input) => {
+    const state = get();
+    if (!guardRoleAction(state.currentUser, 'create_invoice')) return;
+    const plan = state.feePlans.find((f) => f.id === input.feePlanId);
+    const child = state.children.find((c) => c.id === input.childId);
+    if (!plan || !child) return;
 
-      const discount = input.discountCents ?? 0;
-      const proration = input.prorationCents ?? 0;
-      const totalCents = Math.max(0, plan.amountCents - discount + proration);
-      const invNum = `INV-2026-${Math.floor(1300 + Math.random() * 800)}`;
+    const discount = input.discountCents ?? 0;
+    const proration = input.prorationCents ?? 0;
+    const totalCents = Math.max(0, plan.amountCents - discount + proration);
+    const invNum = `INV-2026-${Math.floor(1300 + Math.random() * 800)}`;
 
-      const invoice: Invoice = {
-        id: `inv-${Date.now()}`,
-        organizationId: state.organization.id,
-        siteId: state.sites[0].id,
-        guardianUserId: child.guardianIds[0] ?? DEMO_USERS.parent.id,
-        childId: child.id,
-        feePlanId: plan.id,
-        invoiceNumber: invNum,
-        status: 'open',
-        subtotalCents: plan.amountCents,
-        discountCents: discount,
-        prorationCents: proration,
-        totalCents,
-        autopayEnabled: false,
-        dueDate: input.dueDate,
-        lineItems: [
-          { label: `${plan.name} · ${child.firstName} ${child.lastName}`, amountCents: plan.amountCents },
-          ...(discount > 0 ? [{ label: 'Sibling / Scholarship Discount', amountCents: -discount }] : []),
-          ...(proration !== 0 ? [{ label: 'Mid-Cycle Proration', amountCents: proration }] : []),
-        ],
-      };
+    const invoice: Invoice = {
+      id: `inv-${Date.now()}`,
+      organizationId: state.organization.id,
+      siteId: state.sites[0].id,
+      guardianUserId: child.guardianIds[0] ?? DEMO_USERS.parent.id,
+      childId: child.id,
+      feePlanId: plan.id,
+      invoiceNumber: invNum,
+      status: 'open',
+      subtotalCents: plan.amountCents,
+      discountCents: discount,
+      prorationCents: proration,
+      totalCents,
+      autopayEnabled: false,
+      dueDate: input.dueDate,
+      lineItems: [
+        { label: `${plan.name} · ${child.firstName} ${child.lastName}`, amountCents: plan.amountCents },
+        ...(discount > 0 ? [{ label: 'Sibling / Scholarship Discount', amountCents: -discount }] : []),
+        ...(proration !== 0 ? [{ label: 'Mid-Cycle Proration', amountCents: proration }] : []),
+      ],
+    };
 
-      const chargeEntry: LedgerEntry = {
-        id: `led-${Date.now()}`,
-        organizationId: state.organization.id,
-        invoiceId: invoice.id,
-        entryType: 'charge',
-        amountCents: totalCents,
-        balanceAfterCents: totalCents,
-        description: `${plan.name} (${invNum})`,
-        idempotencyKey: `charge-${invoice.id}`,
-        createdAt: new Date().toISOString(),
-      };
+    const chargeEntry: LedgerEntry = {
+      id: `led-${Date.now()}`,
+      organizationId: state.organization.id,
+      invoiceId: invoice.id,
+      entryType: 'charge',
+      amountCents: totalCents,
+      balanceAfterCents: totalCents,
+      description: `${plan.name} (${invNum})`,
+      idempotencyKey: `charge-${invoice.id}`,
+      createdAt: new Date().toISOString(),
+    };
 
-      return {
-        invoices: [invoice, ...state.invoices],
-        ledger: [chargeEntry, ...state.ledger],
-      };
-    }),
+    set({
+      invoices: [invoice, ...state.invoices],
+      ledger: [chargeEntry, ...state.ledger],
+    });
+    void dispatchPushNotification({
+      organizationId: resolveActiveCenterId(state),
+      target: { scope: 'child_guardians', childId: child.id },
+      title: `New Invoice · ${invNum}`,
+      body: `${plan.name} for ${child.firstName} ($${(totalCents / 100).toFixed(2)}) due ${input.dueDate}.`,
+      eventKey: 'invoice',
+      category: 'reminder',
+      channelId: 'default',
+      data: { route: '/billing', invoiceId: invoice.id, childId: child.id },
+    });
+  },
 
   toggleInvoiceAutopay: (invoiceId) =>
     set((state) => {
@@ -1568,6 +1844,16 @@ export const useAppStore = create<AppState>((set, get) => ({
       ledger: [ledgerEntry, ...state.ledger],
       auditLogs: [auditEntry, ...state.auditLogs],
     });
+    void dispatchPushNotification({
+      organizationId: resolveActiveCenterId(state),
+      target: { scope: 'directors' },
+      title: `Payment Received · ${inv.invoiceNumber}`,
+      body: `${state.currentUser?.fullName ?? 'Parent'} paid $${(inv.totalCents / 100).toFixed(2)} via ${method.toUpperCase()}.`,
+      eventKey: 'payment',
+      category: 'reminder',
+      channelId: 'default',
+      data: { route: '/director-billing', invoiceId: inv.id },
+    });
 
     return payment;
   },
@@ -1619,18 +1905,29 @@ export const useAppStore = create<AppState>((set, get) => ({
       };
     }),
 
-  assignLearningActivity: (activityId, childId) =>
-    set((state) => {
-      if (!guardRoleAction(state.currentUser, 'curriculum_assign')) return state;
-      const child = state.children.find((c) => c.id === childId);
-      if (state.currentUser && !canAccessChild(state.currentUser, child)) return state;
-      return {
-        learningActivities: state.learningActivities.map((a) => {
-          if (a.id !== activityId || a.assignedChildIds.includes(childId)) return a;
-          return { ...a, assignedChildIds: [...a.assignedChildIds, childId] };
-        }),
-      };
-    }),
+  assignLearningActivity: (activityId, childId) => {
+    const state = get();
+    if (!guardRoleAction(state.currentUser, 'curriculum_assign')) return;
+    const child = state.children.find((c) => c.id === childId);
+    if (state.currentUser && !canAccessChild(state.currentUser, child)) return;
+    const activity = state.learningActivities.find((a) => a.id === activityId);
+    if (!activity || activity.assignedChildIds.includes(childId)) return;
+    set({
+      learningActivities: state.learningActivities.map((a) =>
+        a.id === activityId ? { ...a, assignedChildIds: [...a.assignedChildIds, childId] } : a
+      ),
+    });
+    void dispatchPushNotification({
+      organizationId: resolveActiveCenterId(state),
+      target: { scope: 'child_guardians', childId },
+      title: `New Learning Activity · ${child?.firstName ?? 'Child'}`,
+      body: `${activity.title} was assigned by your teaching team.`,
+      eventKey: 'learning',
+      category: 'achievement',
+      channelId: 'reports',
+      data: { route: `/activity/${activityId}`, activityId, childId },
+    });
+  },
 
   addLearningActivity: (input) =>
     set((state) => {
@@ -1659,61 +1956,158 @@ export const useAppStore = create<AppState>((set, get) => ({
       };
     }),
 
-  addCalendarEvent: (input) =>
+  addCalendarEvent: (input) => {
+    const state = get();
+    if (!guardRoleAction(state.currentUser, 'calendar_create')) return;
+    const eventTitle = input.title.trim();
+    const dateLabel = input.dateLabel.trim() || 'Fri, Dec 18';
+    const timeRange = input.timeRange.trim() || '10:00 AM';
+    const location = input.location.trim() || 'Main Studio';
+    const event: CalendarEvent = {
+      id: `cal-${Date.now()}`,
+      organizationId: state.organization.id,
+      classroomId: input.classroomId ?? null,
+      title: eventTitle,
+      dateLabel,
+      timeRange,
+      location,
+      category: input.category,
+      description: input.description.trim() || eventTitle,
+      rsvpAccepted: false,
+    };
+    set({
+      calendarEvents: [event, ...state.calendarEvents],
+    });
+    const isMeeting = input.category === 'meeting';
+    const pushTitle = isMeeting ? `Meeting Scheduled · ${eventTitle}` : `New Event · ${eventTitle}`;
+    const pushBody = `${dateLabel} · ${timeRange} · ${location}`;
+    get().appendLocalNotification({
+      roleTarget: 'all',
+      title: pushTitle,
+      body: pushBody,
+      category: 'reminder',
+      route: '/calendar',
+    });
+    void dispatchPushNotification({
+      organizationId: resolveActiveCenterId(state),
+      target: input.classroomId
+        ? { scope: 'classroom', classroomId: input.classroomId }
+        : { scope: 'org_all' },
+      title: pushTitle,
+      body: pushBody,
+      eventKey: isMeeting ? 'meeting' : 'event',
+      category: 'reminder',
+      channelId: 'meetings',
+      data: { route: '/calendar', eventId: event.id, classroomId: input.classroomId ?? null },
+    });
+  },
+
+  toggleEventRsvp: (eventId) => {
+    const state = get();
+    if (!guardRoleAction(state.currentUser, 'calendar_rsvp')) return;
+    const targetEvent = state.calendarEvents.find((ev) => ev.id === eventId);
+    if (!targetEvent) return;
+    const nextAccepted = !targetEvent.rsvpAccepted;
+    set({
+      calendarEvents: state.calendarEvents.map((ev) =>
+        ev.id === eventId ? { ...ev, rsvpAccepted: nextAccepted } : ev
+      ),
+    });
+    if (nextAccepted) {
+      void dispatchPushNotification({
+        organizationId: resolveActiveCenterId(state),
+        target: targetEvent.classroomId
+          ? { scope: 'classroom', classroomId: targetEvent.classroomId }
+          : { scope: 'directors' },
+        title: `RSVP Confirmed · ${targetEvent.title}`,
+        body: `${state.currentUser?.fullName ?? 'A family'} accepted "${targetEvent.title}".`,
+        eventKey: 'meeting_rsvp',
+        category: 'reminder',
+        channelId: 'meetings',
+        data: { route: '/calendar', eventId },
+      });
+    }
+  },
+
+  appendLocalNotification: (notif) =>
     set((state) => {
-      if (!guardRoleAction(state.currentUser, 'calendar_create')) return state;
+      const nextId = notif.id ?? `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      if (state.notifications.some((n) => n.id === nextId)) {
+        return state;
+      }
       return {
-        calendarEvents: [
+        notifications: [
           {
-            id: `cal-${Date.now()}`,
-            organizationId: state.organization.id,
-            title: input.title.trim(),
-            dateLabel: input.dateLabel.trim() || 'Fri, Dec 18',
-            timeRange: input.timeRange.trim() || '10:00 AM',
-            location: input.location.trim() || 'Main Studio',
-            category: input.category,
-            description: input.description.trim() || input.title.trim(),
-            rsvpAccepted: false,
+            id: nextId,
+            roleTarget: notif.roleTarget,
+            title: notif.title,
+            body: notif.body,
+            timeLabel: notif.timeLabel ?? 'Just now',
+            category: notif.category,
+            unread: notif.unread ?? true,
+            route: notif.route,
           },
-          ...state.calendarEvents,
-        ],
+          ...state.notifications,
+        ].slice(0, 80),
       };
     }),
 
-  toggleEventRsvp: (eventId) =>
+  upsertRemoteNotifications: (items) =>
     set((state) => {
-      if (!guardRoleAction(state.currentUser, 'calendar_rsvp')) return state;
-      return {
-        calendarEvents: state.calendarEvents.map((ev) =>
-          ev.id === eventId ? { ...ev, rsvpAccepted: !ev.rsvpAccepted } : ev
-        ),
-      };
+      const seen = new Set<string>();
+      const merged: AppNotification[] = [];
+      for (const item of [...items, ...state.notifications]) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        merged.push(item);
+      }
+      return { notifications: merged.slice(0, 80) };
     }),
 
-  markNotificationRead: (notificationId) =>
-    set((state) => {
-      const visibleIds = new Set(
-        filterNotificationsForUser(state.currentUser, state.notifications).map((n) => n.id)
-      );
-      if (state.currentUser && !visibleIds.has(notificationId)) return state;
-      return {
-        notifications: state.notifications.map((n) =>
-          n.id === notificationId ? { ...n, unread: false } : n
-        ),
-      };
-    }),
+  markNotificationRead: (notificationId) => {
+    const state = get();
+    const visibleIds = new Set(
+      filterNotificationsForUser(state.currentUser, state.notifications).map((n) => n.id)
+    );
+    if (state.currentUser && !visibleIds.has(notificationId)) return;
+    set({
+      notifications: state.notifications.map((n) =>
+        n.id === notificationId ? { ...n, unread: false } : n
+      ),
+    });
+    if (isSupabaseConfigured && isUuid(notificationId) && !process.env.JEST_WORKER_ID) {
+      void hasActiveSupabaseSession().then((active) => {
+        if (!active) return;
+        void supabase
+          .from('notifications')
+          .update({ read_at: new Date().toISOString() })
+          .eq('id', notificationId);
+      });
+    }
+  },
 
-  markAllNotificationsRead: () =>
-    set((state) => {
-      const visibleIds = new Set(
-        filterNotificationsForUser(state.currentUser, state.notifications).map((n) => n.id)
-      );
-      return {
-        notifications: state.notifications.map((n) =>
-          !state.currentUser || visibleIds.has(n.id) ? { ...n, unread: false } : n
-        ),
-      };
-    }),
+  markAllNotificationsRead: () => {
+    const state = get();
+    const visibleIds = new Set(
+      filterNotificationsForUser(state.currentUser, state.notifications).map((n) => n.id)
+    );
+    set({
+      notifications: state.notifications.map((n) =>
+        !state.currentUser || visibleIds.has(n.id) ? { ...n, unread: false } : n
+      ),
+    });
+    const userId = state.currentUser?.id;
+    if (isSupabaseConfigured && userId && isUuid(userId) && !process.env.JEST_WORKER_ID) {
+      void hasActiveSupabaseSession().then((active) => {
+        if (!active) return;
+        void supabase
+          .from('notifications')
+          .update({ read_at: new Date().toISOString() })
+          .eq('user_id', userId)
+          .is('read_at', null);
+      });
+    }
+  },
 
   addManagedUser: (input) =>
     set((state) => {

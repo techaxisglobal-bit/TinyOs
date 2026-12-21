@@ -60,7 +60,9 @@ export const GlassInput = forwardRef<GlassInputHandle, GlassInputProps>(function
 
   const handleFocus = (e: NativeSyntheticEvent<TargetedEvent>) => {
     setFocused(true);
-    keyboardAware?.scrollToTarget(wrapperRef.current);
+    if (!keyboardAware?.useNativeKeyboardInsets) {
+      keyboardAware?.scrollToTarget(wrapperRef.current);
+    }
     onFocus?.(e);
   };
 
@@ -86,12 +88,13 @@ export const GlassInput = forwardRef<GlassInputHandle, GlassInputProps>(function
           {
             backgroundColor: colors.inputBg,
             borderColor,
-            borderWidth: focused || error ? 1.75 : 1.25,
+            // Keep borderWidth static so focusing never mutates Yoga layout metrics mid-becomeFirstResponder on iOS.
+            borderWidth: 1.5,
           },
           Platform.OS === 'ios' && {
             shadowColor: error ? colors.statusDanger : focused ? colors.brandPrimary : 'transparent',
             shadowOpacity: focused || error ? 0.2 : 0,
-            shadowRadius: focused ? 10 : 0,
+            shadowRadius: 8,
             shadowOffset: { width: 0, height: 3 },
           },
         ]}

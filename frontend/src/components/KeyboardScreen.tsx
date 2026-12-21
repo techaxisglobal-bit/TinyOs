@@ -55,10 +55,13 @@ export interface KeyboardScreenProps {
 /**
  * Shared keyboard-aware container used by every screen with inputs.
  *
- * iOS: uses KeyboardAvoidingView("padding") with native header height + safe-area
- * clearance and ScrollView(automaticallyAdjustKeyboardInsets={false},
- * contentInsetAdjustmentBehavior="automatic", keyboardDismissMode="interactive")
- * so system inset adjustment never doubles KeyboardAvoidingView padding.
+ * iOS (scrollable): delegates keyboard insets and cursor scrolling natively to UIKit's
+ * UIScrollView via automaticallyAdjustKeyboardInsets={true} with contentInsetAdjustmentBehavior="never",
+ * keyboardDismissMode="on-drag", and KeyboardAvoidingView disabled so LayoutAnimation and JS
+ * paddingBottom changes never fight UIScrollView or get stuck.
+ *
+ * iOS (non-scrollable, e.g. docked chat composer): uses KeyboardAvoidingView("padding")
+ * without duplicate JS state re-renders.
  *
  * Android: keeps behavior="height" paired with softwareKeyboardLayoutMode="resize"
  * and keyboardDismissMode="on-drag".
@@ -86,8 +89,10 @@ export function KeyboardScreen({
   const insets = useSafeAreaInsets();
   const headerHeight = useOptionalHeaderHeight();
   const { hasFloatingTabBar, scrollBottomPadding } = useTabBarSpacing();
+  const isIos = Platform.OS === 'ios';
+  const useNativeIosScrollInsets = isIos && scrollable;
   const { scrollRef, handleScroll, keyboardVisible, keyboardHeight, scrollToTarget } =
-    useKeyboardScrollController();
+    useKeyboardScrollController({ disabled: useNativeIosScrollInsets });
 
   const surfaceBg = transparentSurface
     ? 'transparent'
@@ -96,8 +101,13 @@ export function KeyboardScreen({
       : colors.background;
 
   const contextValue = useMemo(
-    () => ({ keyboardVisible, keyboardHeight, scrollToTarget }),
-    [keyboardVisible, keyboardHeight, scrollToTarget]
+    () => ({
+      keyboardVisible,
+      keyboardHeight,
+      scrollToTarget,
+      useNativeKeyboardInsets: useNativeIosScrollInsets,
+    }),
+    [keyboardHeight, keyboardVisible, scrollToTarget, useNativeIosScrollInsets]
   );
 
   const horizontalPad = Math.max(16, insets.left + 8, insets.right + 8);
@@ -106,13 +116,14 @@ export function KeyboardScreen({
     (headerHeight > 0 ? headerHeight : modalSheet ? Math.max(insets.top, 8) : 0) +
     keyboardVerticalOffset;
 
-  const bottomPadding = keyboardVisible
-    ? Math.max(extraBottomPadding, 20)
-    : bottomPaddingOverride !== undefined
-      ? bottomPaddingOverride
-      : hasFloatingTabBar
-        ? scrollBottomPadding + extraBottomPadding
-        : Math.max(insets.bottom, 16) + extraBottomPadding;
+  const bottomPadding =
+    !isIos && keyboardVisible
+      ? Math.max(extraBottomPadding, 20)
+      : bottomPaddingOverride !== undefined
+        ? bottomPaddingOverride
+        : hasFloatingTabBar
+          ? scrollBottomPadding + extraBottomPadding
+          : Math.max(insets.bottom, 16) + extraBottomPadding;
 
   const resolvedTopPadding =
     topPadding !== undefined
@@ -143,6 +154,7 @@ export function KeyboardScreen({
   return (
     <KeyboardAwareContext.Provider value={contextValue}>
       <KeyboardAvoidingView
+        enabled={!useNativeIosScrollInsets}
         style={[
           styles.flex,
           {
@@ -151,8 +163,8 @@ export function KeyboardScreen({
           },
           style,
         ]}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? computedIosOffset : 0}
+        behavior={isIos ? 'padding' : 'height'}
+        keyboardVerticalOffset={isIos && !useNativeIosScrollInsets ? computedIosOffset : 0}
       >
         <StatusBar style="auto" />
         {scrollable ? (
@@ -161,11 +173,11 @@ export function KeyboardScreen({
             testID={scrollTestID}
             style={[styles.flex, { backgroundColor: surfaceBg }]}
             keyboardShouldPersistTaps="handled"
-            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-            contentInsetAdjustmentBehavior="automatic"
-            automaticallyAdjustKeyboardInsets={false}
-            bounces={Platform.OS === 'ios'}
-            alwaysBounceVertical={Boolean(refreshControl) && Platform.OS === 'ios'}
+            keyboardDismissMode="on-drag"
+            contentInsetAdjustmentBehavior="never"
+            automaticallyAdjustKeyboardInsets={isIos}
+            bounces={isIos}
+            alwaysBounceVertical={Boolean(refreshControl) && isIos}
             overScrollMode="auto"
             scrollEventThrottle={16}
             onScroll={handleScroll}

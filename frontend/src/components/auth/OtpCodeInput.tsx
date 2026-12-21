@@ -1,7 +1,6 @@
 import React, { type ComponentRef, useRef, useState } from 'react';
 import {
   Platform,
-  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -120,9 +119,8 @@ export function OtpCodeInput({
               : colors.cardBorder;
 
           return (
-            <Pressable
+            <View
               key={`${testIDPrefix}-${index}`}
-              onPress={() => focusBox(index)}
               style={styles.boxPress}
             >
               <TextInput
@@ -133,7 +131,14 @@ export function OtpCodeInput({
                 testID={`${testIDPrefix}-${index}`}
                 value={digit}
                 editable={!disabled}
-                onFocus={() => setFocusedIndex(index)}
+                onFocus={() => {
+                  const nextSequential = Math.min(boxCount - 1, normalized.length);
+                  if (index > nextSequential) {
+                    requestAnimationFrame(() => boxRefs.current[nextSequential]?.focus());
+                    return;
+                  }
+                  setFocusedIndex(index);
+                }}
                 onBlur={() => setFocusedIndex((prev) => (prev === index ? null : prev))}
                 onChangeText={(text) => applyDigitsAt(index, text)}
                 onKeyPress={(e) => handleKeyPress(index, e)}
@@ -160,11 +165,12 @@ export function OtpCodeInput({
                     backgroundColor: colors.inputBg,
                     color: colors.textPrimary,
                     borderColor,
-                    borderWidth: isFocused || error ? 1.8 : 1.25,
+                    // Constant borderWidth prevents mid-focus Fabric/Yoga text-inset re-layout on iOS.
+                    borderWidth: 1.5,
                   },
                 ]}
               />
-            </Pressable>
+            </View>
           );
         })}
       </View>

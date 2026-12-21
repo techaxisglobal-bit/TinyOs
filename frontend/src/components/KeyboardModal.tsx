@@ -1,6 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 import React, { useMemo } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -44,13 +45,14 @@ export function KeyboardModal({
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const { colors } = useTheme();
+  const isIos = Platform.OS === 'ios';
   const {
     scrollRef,
     handleScroll,
     keyboardVisible,
     keyboardHeight,
     scrollToTarget,
-  } = useKeyboardScrollController();
+  } = useKeyboardScrollController({ emitState: !isIos });
 
   const contextValue = useMemo<KeyboardAwareContextValue>(
     () => ({
@@ -61,11 +63,12 @@ export function KeyboardModal({
     [keyboardVisible, keyboardHeight, scrollToTarget]
   );
 
-  const availableHeight = Math.max(
+  // On iOS, KeyboardAvoidingView("padding") is the sole container resizer; keeping maxHeight static ('100%')
+  // prevents React state re-renders from fighting UIKit's keyboard animation. Android keeps its dynamic bound.
+  const androidAvailableHeight = Math.max(
     200,
     windowHeight -
       Math.max(insets.top, 16) -
-      (Platform.OS === 'ios' && keyboardVisible ? keyboardHeight : 0) -
       (keyboardVisible ? 20 : Math.max(insets.bottom, 16) + 24)
   );
 
@@ -81,55 +84,62 @@ export function KeyboardModal({
       <StatusBar style="auto" />
       <KeyboardAwareContext.Provider value={contextValue}>
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={[
-            styles.backdrop,
-            {
-              backgroundColor: colors.backdrop,
-              paddingTop: Math.max(16, insets.top + 8),
-              paddingBottom: keyboardVisible ? 10 : Math.max(16, insets.bottom + 8),
-              paddingLeft: Math.max(16, insets.left + 12),
-              paddingRight: Math.max(16, insets.right + 12),
-            },
-          ]}
+          behavior={isIos ? 'padding' : 'height'}
+          style={[styles.flex, { backgroundColor: colors.backdrop }]}
         >
-          <Pressable
-            accessible={false}
-            onPress={onClose}
-            style={StyleSheet.absoluteFill}
-          />
-
-          <GlassCard
-            elevated
+          <View
+            pointerEvents="box-none"
             style={[
-              styles.card,
+              styles.backdrop,
               {
-                maxWidth,
-                maxHeight: availableHeight,
+                paddingTop: Math.max(16, insets.top + 8),
+                paddingBottom: !isIos && keyboardVisible ? 10 : Math.max(16, insets.bottom + 8),
+                paddingLeft: Math.max(16, insets.left + 12),
+                paddingRight: Math.max(16, insets.right + 12),
               },
-              cardStyle,
             ]}
-            contentStyle={styles.cardContent}
           >
-            <ScrollView
-              ref={scrollRef}
-              onScroll={handleScroll}
-              scrollEventThrottle={16}
-              keyboardShouldPersistTaps="handled"
-              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-              contentInsetAdjustmentBehavior="automatic"
-              automaticallyAdjustKeyboardInsets={false}
-              showsVerticalScrollIndicator={false}
-              bounces={Platform.OS === 'ios'}
-              overScrollMode="never"
-              nestedScrollEnabled
-              contentContainerStyle={styles.scrollBody}
+            <Pressable
+              accessible={false}
+              onPress={() => {
+                Keyboard.dismiss();
+                onClose();
+              }}
+              style={StyleSheet.absoluteFill}
+            />
+
+            <GlassCard
+              elevated
+              style={[
+                styles.card,
+                {
+                  maxWidth,
+                  maxHeight: isIos ? '100%' : androidAvailableHeight,
+                },
+                cardStyle,
+              ]}
+              contentStyle={styles.cardContent}
             >
-              <View style={styles.formGap}>
-                {children}
-              </View>
-            </ScrollView>
-          </GlassCard>
+              <ScrollView
+                ref={scrollRef}
+                onScroll={handleScroll}
+                scrollEventThrottle={16}
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
+                contentInsetAdjustmentBehavior="never"
+                automaticallyAdjustKeyboardInsets={false}
+                showsVerticalScrollIndicator={false}
+                bounces={isIos}
+                overScrollMode="never"
+                nestedScrollEnabled
+                contentContainerStyle={styles.scrollBody}
+              >
+                <View style={styles.formGap}>
+                  {children}
+                </View>
+              </ScrollView>
+            </GlassCard>
+          </View>
         </KeyboardAvoidingView>
       </KeyboardAwareContext.Provider>
     </Modal>
@@ -137,13 +147,18 @@ export function KeyboardModal({
 }
 
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
   backdrop: {
     flex: 1,
+    width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
   },
   card: {
     width: '100%',
+    flexShrink: 1,
   },
   cardContent: {
     padding: 18,

@@ -12,9 +12,9 @@ import {
   Unlock,
   X,
 } from 'lucide-react-native';
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { LegalLinksRow } from '@/components/auth/LegalLinksRow';
@@ -34,7 +34,12 @@ import { authService } from '@/lib/auth/authService';
 import { routeForRole, safeBack } from '@/lib/auth/navigation';
 import { changePasswordSchema } from '@/lib/auth/validation';
 import { haptics } from '@/lib/haptics';
-import { getCachedExpoPushToken, registerForPushNotificationsAsync, sendTestNotificationAsync } from '@/lib/notifications';
+import {
+  getCachedExpoPushToken,
+  getNotificationPermissionStatus,
+  registerForPushNotificationsAsync,
+  sendTestNotificationAsync,
+} from '@/lib/notifications';
 import { useAppStore, type ThemePreference } from '@/stores/appStore';
 import { useAuthStore } from '@/stores/authStore';
 import { useToastStore } from '@/stores/toastStore';
@@ -49,6 +54,7 @@ export default function SettingsModal() {
   const reducedBlur = useAppStore((s) => s.reducedBlur);
   const setReducedBlur = useAppStore((s) => s.setReducedBlur);
   const toggleBiometrics = useAppStore((s) => s.toggleBiometrics);
+  const updateNotificationPrefs = useAppStore((s) => s.updateNotificationPrefs);
   const offlineQueue = useAppStore((s) => s.offlineQueue);
   const syncOfflineQueue = useAppStore((s) => s.syncOfflineQueue);
   const resolveSyncConflict = useAppStore((s) => s.resolveSyncConflict);
@@ -72,7 +78,22 @@ export default function SettingsModal() {
   const [gateInput, setGateInput] = useState('');
   const [gateUnlocked, setGateUnlocked] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
+  const [pushPermission, setPushPermission] = useState<'granted' | 'denied' | 'undetermined' | 'unavailable'>('undetermined');
   const gateRef = useRef<FormInputHandle>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    getNotificationPermissionStatus()
+      .then((status) => {
+        if (mounted) setPushPermission(status);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const notifPrefs = currentUser?.notificationPreferences;
 
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [currentPwd, setCurrentPwd] = useState('');
@@ -272,32 +293,54 @@ export default function SettingsModal() {
               <BellRing size={18} color={colors.brandPrimaryText} />
               <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>Notifications</Text>
             </View>
-            <GlassButton
-              label="Open Inbox"
-              variant="secondary"
-              onPress={() => router.push('/notifications' as Href)}
+            <CloudBadge
+              label={
+                pushPermission === 'granted'
+                  ? 'Enabled'
+                  : pushPermission === 'denied'
+                    ? 'Blocked'
+                    : 'Not Set'
+              }
+              tone={pushPermission === 'granted' ? 'lavender' : 'blush'}
             />
           </View>
           <Text style={[styles.sub, { color: colors.textSecondary }]}>
-            {getCachedExpoPushToken()
-              ? 'APNs / Expo push token registered for this device.'
-              : 'Enable alerts for check-ins, daily photos, and urgent notices.'}
+            {pushPermission === 'granted'
+              ? getCachedExpoPushToken()
+                ? 'Push token registered for announcements, meetings, Saplings updates, and child reports.'
+                : 'Local alerts enabled. Remote APNs/FCM tokens register on physical devices.'
+              : pushPermission === 'denied'
+                ? 'Notifications are blocked in device Settings. Open Settings to enable alerts.'
+                : 'Enable alerts for announcements, meetings, child check-ins, daily reports, and urgent notices.'}
           </Text>
           <View style={styles.pillRow}>
             <GlassButton
-              label="Enable Alerts"
+              label={pushPermission === 'denied' ? 'Open Device Settings' : 'Enable Alerts'}
               variant="primary"
               onPress={async () => {
-                const res = await registerForPushNotificationsAsync(currentUser?.id);
+                if (pushPermission === 'denied') {
+                  await Linking.openSettings().catch(() => {});
+                  return;
+                }
+                const res = await registerForPushNotificationsAsync(
+                  currentUser?.id,
+                  currentUser?.organizationId
+                );
+                setPushPermission(res.status);
                 if (res.status === 'granted') haptics.success();
                 else haptics.warning();
                 Alert.alert(
                   res.status === 'granted' ? 'Alerts Ready' : 'Permission Needed',
                   res.token
-                    ? 'Push notifications are enabled and registered.'
+                    ? 'Push notifications are enabled and registered for this device.'
                     : res.reason ?? 'Notifications updated.'
                 );
               }}
+            />
+            <GlassButton
+              label="Open Inbox"
+              variant="secondary"
+              onPress={() => router.push('/notifications' as Href)}
             />
             <GlassButton
               label="Send Test Notification"
@@ -308,12 +351,47 @@ export default function SettingsModal() {
                   organizationId: currentUser?.organizationId,
                   role: currentUser?.role,
                 });
-                if (res.ok) haptics.success();
-                else haptics.warning();
+                if (res.ok) {
+                  setPushPermission('granted');
+                  haptics.success();
+                } else {
+                  haptics.warning();
+                }
                 Alert.alert(res.ok ? 'Test Alert Scheduled' : 'Notifications Disabled', res.message);
               }}
             />
           </View>
+          {notifPrefs ? (
+            <View style={{ gap: 10, marginTop: 8 }}>
+              {(
+                [
+                  { key: 'announcements', label: 'Center & Classroom Announcements' },
+                  { key: 'meetings', label: 'Meetings & Calendar Events' },
+                  { key: 'reports', label: 'Daily Reports, Observations & Photos' },
+                  { key: 'attendance', label: 'Check-In, Check-Out & Absences' },
+                  { key: 'messages', label: 'Teacher & Parent Messages' },
+                  { key: 'incidents', label: 'Incidents & Emergency Alerts' },
+                  { key: 'billing', label: 'Tuition Invoices & Payments' },
+                ] as const
+              ).map((item) => (
+                <View key={item.key} style={styles.rowBetween}>
+                  <Text style={[styles.sub, { color: colors.textPrimary, flex: 1 }]}>
+                    {item.label}
+                  </Text>
+                  <Switch
+                    accessibilityLabel={item.label}
+                    value={notifPrefs[item.key] !== false}
+                    trackColor={{ true: colors.switchTrackTrue, false: colors.switchTrackFalse }}
+                    thumbColor={colors.textOnViolet}
+                    onValueChange={(v) => {
+                      haptics.selection();
+                      updateNotificationPrefs({ [item.key]: v });
+                    }}
+                  />
+                </View>
+              ))}
+            </View>
+          ) : null}
         </GlassCard>
 
         {/* Parental Gate & Privacy Controls */}

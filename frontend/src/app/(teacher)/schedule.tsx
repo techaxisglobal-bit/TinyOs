@@ -62,6 +62,7 @@ export default function TeacherScheduleScreen() {
       dateLabel: 'This Week',
       timeRange: timeRange.trim(),
       location: room?.name ?? 'Studio',
+      classroomId: room?.id ?? null,
       category: 'lesson',
       description: detail.trim() || title.trim(),
     });

@@ -13,7 +13,8 @@ import { FormInput, type FormInputHandle } from '@/components/FormInput';
 import { KeyboardModal } from '@/components/KeyboardModal';
 import { KeyboardScreen } from '@/components/KeyboardScreen';
 import { ScreenListShell, ScreenSectionShell } from '@/components/ScreenShell';
-import { CloudBottomSheet, PebbleTabBar } from '@/design-system';
+import { OtpCodeInput } from '@/components/auth/OtpCodeInput';
+import { CloudBottomSheet, GlassInput, PebbleTabBar } from '@/design-system';
 
 import { seedTestSession } from './support/testSession';
 
@@ -53,17 +54,19 @@ describe('iOS Systematic Keyboard Fixes', () => {
     jest.restoreAllMocks();
   });
 
-  it('configures KeyboardScreen on iOS with padding avoidance, interactive dismiss, automatic content insets, and zero double-inset flags', async () => {
+  it('delegates iOS scrollable inset avoidance to native UIScrollView while keeping padding on non-scrollable KeyboardScreen', async () => {
     Object.defineProperty(RN.Platform, 'OS', { configurable: true, value: 'ios' });
 
     const capturedOffsets: unknown[] = [];
     const capturedBehaviors: unknown[] = [];
+    const capturedEnabled: unknown[] = [];
     const origRender = RN.KeyboardAvoidingView.prototype.render;
     const kbdSpy = jest
       .spyOn(RN.KeyboardAvoidingView.prototype, 'render')
       .mockImplementation(function (this: RN.KeyboardAvoidingView) {
         capturedBehaviors.push(this.props.behavior);
         capturedOffsets.push(this.props.keyboardVerticalOffset);
+        capturedEnabled.push(this.props.enabled);
         return origRender.call(this);
       });
 
@@ -74,20 +77,38 @@ describe('iOS Systematic Keyboard Fixes', () => {
         </KeyboardScreen>
       </SafeAreaProvider>
     );
-    kbdSpy.mockRestore();
 
     expect(capturedBehaviors[0]).toBe('padding');
-    expect(capturedOffsets[0]).toBe(INITIAL_METRICS.insets.top + 6);
+    expect(capturedEnabled[0]).toBe(false);
+    expect(capturedOffsets[0]).toBe(0);
 
     const scroller = view.getByTestId('kbd-screen-scroll');
     expect(scroller.props.keyboardShouldPersistTaps).toBe('handled');
-    expect(scroller.props.keyboardDismissMode).toBe('interactive');
-    expect(scroller.props.contentInsetAdjustmentBehavior).toBe('automatic');
-    expect(scroller.props.automaticallyAdjustKeyboardInsets).toBe(false);
+    expect(scroller.props.keyboardDismissMode).toBe('on-drag');
+    expect(scroller.props.contentInsetAdjustmentBehavior).toBe('never');
+    expect(scroller.props.automaticallyAdjustKeyboardInsets).toBe(true);
     await view.unmount();
+
+    capturedOffsets.length = 0;
+    capturedBehaviors.length = 0;
+    capturedEnabled.length = 0;
+
+    const stickyView = await render(
+      <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
+        <KeyboardScreen scrollable={false} modalSheet keyboardVerticalOffset={6}>
+          <FormInput preset="email" testID="probe-sticky-email" label="Email" value="" onChangeText={jest.fn()} />
+        </KeyboardScreen>
+      </SafeAreaProvider>
+    );
+    kbdSpy.mockRestore();
+
+    expect(capturedBehaviors[0]).toBe('padding');
+    expect(capturedEnabled[0]).toBe(true);
+    expect(capturedOffsets[0]).toBe(INITIAL_METRICS.insets.top + 6);
+    await stickyView.unmount();
   });
 
-  it('disables automaticallyAdjustKeyboardInsets when KeyboardAvoidingView wraps lists and bottom sheets on iOS', async () => {
+  it('uses native automaticallyAdjustKeyboardInsets on iOS list shells and single-owner KeyboardAvoidingView on bottom sheets', async () => {
     Object.defineProperty(RN.Platform, 'OS', { configurable: true, value: 'ios' });
 
     const listView = await render(
@@ -101,8 +122,9 @@ describe('iOS Systematic Keyboard Fixes', () => {
       </SafeAreaProvider>
     );
     const flatList = listView.getByTestId('screen-shell-scroll');
-    expect(flatList.props.automaticallyAdjustKeyboardInsets).toBe(false);
-    expect(flatList.props.keyboardDismissMode).toBe('interactive');
+    expect(flatList.props.automaticallyAdjustKeyboardInsets).toBe(true);
+    expect(flatList.props.contentInsetAdjustmentBehavior).toBe('never');
+    expect(flatList.props.keyboardDismissMode).toBe('on-drag');
     await listView.unmount();
 
     const sectionView = await render(
@@ -117,8 +139,9 @@ describe('iOS Systematic Keyboard Fixes', () => {
       </SafeAreaProvider>
     );
     const sectionList = sectionView.getByTestId('screen-shell-scroll');
-    expect(sectionList.props.automaticallyAdjustKeyboardInsets).toBe(false);
-    expect(sectionList.props.keyboardDismissMode).toBe('interactive');
+    expect(sectionList.props.automaticallyAdjustKeyboardInsets).toBe(true);
+    expect(sectionList.props.contentInsetAdjustmentBehavior).toBe('never');
+    expect(sectionList.props.keyboardDismissMode).toBe('on-drag');
     await sectionView.unmount();
 
     const sheetView = await render(
@@ -133,7 +156,8 @@ describe('iOS Systematic Keyboard Fixes', () => {
     );
     expect(sheetScrollers.length).toBeGreaterThanOrEqual(1);
     expect(sheetScrollers[0]?.props.automaticallyAdjustKeyboardInsets).toBe(false);
-    expect(sheetScrollers[0]?.props.keyboardDismissMode).toBe('interactive');
+    expect(sheetScrollers[0]?.props.contentInsetAdjustmentBehavior).toBe('never');
+    expect(sheetScrollers[0]?.props.keyboardDismissMode).toBe('on-drag');
     await sheetView.unmount();
   });
 
@@ -224,7 +248,7 @@ describe('iOS Systematic Keyboard Fixes', () => {
     await settingsView.unmount();
   });
 
-  it('shrinks KeyboardModal maxHeight and hides floating PebbleTabBar when iOS keyboard opens', async () => {
+  it('uses stable single-owner resizing on KeyboardModal and hides PebbleTabBar without Yoga display:none thrash on iOS', async () => {
     Object.defineProperty(RN.Platform, 'OS', { configurable: true, value: 'ios' });
 
     const modalView = await render(
@@ -238,7 +262,14 @@ describe('iOS Systematic Keyboard Fixes', () => {
     const cardBefore = modalView.container.queryAll(
       (n) => StyleSheet.flatten(n.props.style)?.maxWidth === 440
     )[0]!;
-    const maxHeightBefore = StyleSheet.flatten(cardBefore.props.style).maxHeight as number;
+    expect(StyleSheet.flatten(cardBefore.props.style).maxHeight).toBe('100%');
+
+    const modalScrollers = modalView.container.queryAll(
+      (n) => n.props.keyboardShouldPersistTaps === 'handled'
+    );
+    expect(modalScrollers[0]?.props.contentInsetAdjustmentBehavior).toBe('never');
+    expect(modalScrollers[0]?.props.keyboardDismissMode).toBe('on-drag');
+    expect(modalScrollers[0]?.props.automaticallyAdjustKeyboardInsets).toBe(false);
 
     const keyboardEmitter = (
       Keyboard as unknown as {
@@ -255,8 +286,7 @@ describe('iOS Systematic Keyboard Fixes', () => {
     const cardAfter = modalView.container.queryAll(
       (n) => StyleSheet.flatten(n.props.style)?.maxWidth === 440
     )[0]!;
-    const maxHeightAfter = StyleSheet.flatten(cardAfter.props.style).maxHeight as number;
-    expect(maxHeightAfter).toBeLessThan(maxHeightBefore - 200);
+    expect(StyleSheet.flatten(cardAfter.props.style).maxHeight).toBe('100%');
     await modalView.unmount();
 
     const tabBarView = await render(
@@ -298,12 +328,45 @@ describe('iOS Systematic Keyboard Fixes', () => {
       includeHiddenElements: true,
     });
     expect(hiddenHost.props.pointerEvents).toBe('none');
-    expect(StyleSheet.flatten(hiddenHost.props.style).display).toBe('none');
+    expect(hiddenHost.props.accessibilityElementsHidden).toBe(true);
+    expect(StyleSheet.flatten(hiddenHost.props.style).opacity).toBe(0);
+    expect(StyleSheet.flatten(hiddenHost.props.style).display).toBeUndefined();
 
     await act(async () => {
       keyboardEmitter.emit('keyboardWillHide', {});
     });
     expect(tabBarView.getByTestId('pebble-tab-bar-host').props.pointerEvents).toBe('box-none');
     await tabBarView.unmount();
+  });
+
+  it('keeps OtpCodeInput free of outer Pressable responder wrappers and keeps GlassInput borderWidth constant on focus', async () => {
+    Object.defineProperty(RN.Platform, 'OS', { configurable: true, value: 'ios' });
+
+    const otpView = await render(<OtpCodeInput value="" onChange={jest.fn()} length={6} />);
+    const firstOtpBox = otpView.getByTestId('otp-box-0');
+    let cursor = firstOtpBox.parent;
+    let hasPressableAncestor = false;
+    while (cursor) {
+      if (typeof cursor.props.onPress === 'function') {
+        hasPressableAncestor = true;
+      }
+      cursor = cursor.parent;
+    }
+    expect(hasPressableAncestor).toBe(false);
+    expect(StyleSheet.flatten(firstOtpBox.props.style).borderWidth).toBe(1.5);
+    await otpView.unmount();
+
+    const inputView = await render(
+      <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
+        <GlassInput testID="stable-border-input" label="Child name" value="" onChangeText={jest.fn()} />
+      </SafeAreaProvider>
+    );
+    const inputNode = inputView.getByTestId('stable-border-input');
+    const shellBefore = inputNode.parent!;
+    expect(StyleSheet.flatten(shellBefore.props.style).borderWidth).toBe(1.5);
+    await fireEvent(inputNode, 'focus', { nativeEvent: {} });
+    const shellAfter = inputView.getByTestId('stable-border-input').parent!;
+    expect(StyleSheet.flatten(shellAfter.props.style).borderWidth).toBe(1.5);
+    await inputView.unmount();
   });
 });

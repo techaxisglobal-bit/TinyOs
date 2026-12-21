@@ -24,6 +24,15 @@ export interface KeyboardAwareContextValue {
   keyboardVisible: boolean;
   keyboardHeight: number;
   scrollToTarget: (node: KeyboardAwareTargetHandle | null, extraClearance?: number) => void;
+  /** True when native iOS UIScrollView handles keyboard insets directly via automaticallyAdjustKeyboardInsets. */
+  useNativeKeyboardInsets?: boolean;
+}
+
+export interface UseKeyboardScrollControllerOptions {
+  /** Disables keyboard listeners and programmatic scrolling completely (used when native iOS insets handle everything). */
+  disabled?: boolean;
+  /** When false, tracks keyboard position in a ref for scrollToTarget without triggering React state re-renders. */
+  emitState?: boolean;
 }
 
 export const KeyboardAwareContext = createContext<KeyboardAwareContextValue | null>(null);
@@ -37,7 +46,10 @@ export function useKeyboardAware() {
  * (including its label, error text, and trailing primary CTA) into the visible
  * region above the keyboard using container-relative window coordinates.
  */
-export function useKeyboardScrollController() {
+export function useKeyboardScrollController({
+  disabled = false,
+  emitState = true,
+}: UseKeyboardScrollControllerOptions = {}) {
   const { height: windowHeight } = useWindowDimensions();
   const scrollRef = useRef<KeyboardAwareScrollHandle>(null);
   const scrollOffsetRef = useRef(0);
@@ -103,13 +115,25 @@ export function useKeyboardScrollController() {
 
   const scrollToTarget = useCallback(
     (node: KeyboardAwareTargetHandle | null, extraClearance = 96) => {
+      if (disabled) return;
       activeTargetRef.current = { node, clearance: extraClearance };
+      if (!emitState) {
+        // When UIKit/KeyboardAvoidingView animates container bounds, wait for keyboard metrics rather than guessing before show.
+        if (keyboardTopRef.current != null) {
+          requestAnimationFrame(() => performScroll(node, extraClearance));
+        }
+        return;
+      }
       requestAnimationFrame(() => performScroll(node, extraClearance));
     },
-    [performScroll]
+    [disabled, emitState, performScroll]
   );
 
   useEffect(() => {
+    if (disabled) {
+      return;
+    }
+
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
 
@@ -122,26 +146,30 @@ export function useKeyboardScrollController() {
           : nextHeight > 0
             ? windowHeight - nextHeight
             : null;
-      setKeyboardHeight(nextHeight);
-      setKeyboardVisible(true);
+      if (emitState) {
+        setKeyboardHeight(nextHeight);
+        setKeyboardVisible(true);
+      }
 
       const { node, clearance } = activeTargetRef.current;
       if (node) {
-        setTimeout(() => performScroll(node, clearance), 40);
+        setTimeout(() => performScroll(node, clearance), emitState ? 40 : 120);
       }
     });
 
     const hideSub = Keyboard.addListener(hideEvent, () => {
       keyboardTopRef.current = null;
-      setKeyboardHeight(0);
-      setKeyboardVisible(false);
+      if (emitState) {
+        setKeyboardHeight(0);
+        setKeyboardVisible(false);
+      }
     });
 
     return () => {
       showSub.remove();
       hideSub.remove();
     };
-  }, [performScroll, windowHeight]);
+  }, [disabled, emitState, performScroll, windowHeight]);
 
   const handleScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
     scrollOffsetRef.current = e.nativeEvent.contentOffset.y;

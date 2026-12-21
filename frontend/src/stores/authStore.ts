@@ -8,6 +8,7 @@ import {
   normalizeInviteCode,
   type RawAuthErrorDetails,
 } from '@/lib/auth/validation';
+import { unregisterPushTokenAsync } from '@/lib/notifications';
 import { queryClient } from '@/lib/queryClient';
 import { appStorage, clearSessionStorage } from '@/lib/storage';
 import { clearSecureSessionTokens } from '@/lib/supabase';
@@ -2013,6 +2014,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   signOut: async (reason = 'user') => {
     set({ isSigningOut: true });
     try {
+      const currentUserId = useAppStore.getState().currentUser?.id;
+      await unregisterPushTokenAsync(currentUserId).catch(() => {});
       await authService.signOut();
       useAppStore.getState().resetSessionData();
       queryClient.clear();

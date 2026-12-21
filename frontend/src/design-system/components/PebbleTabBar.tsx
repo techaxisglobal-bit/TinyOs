@@ -33,11 +33,16 @@ export function PebbleTabBar(props: PebbleTabBarProps) {
     };
   }, []);
 
+  const hiddenStyle =
+    Platform.OS === 'ios' ? styles.iosKeyboardHiddenWrapper : styles.keyboardHiddenWrapper;
+
   return (
     <View
       testID="pebble-tab-bar-host"
       pointerEvents={keyboardVisible ? 'none' : 'box-none'}
-      style={keyboardVisible ? styles.keyboardHiddenWrapper : styles.keyboardVisibleWrapper}
+      accessibilityElementsHidden={keyboardVisible}
+      importantForAccessibility={keyboardVisible ? 'no-hide-descendants' : 'auto'}
+      style={keyboardVisible ? hiddenStyle : styles.keyboardVisibleWrapper}
     >
       <PebbleTabBarDock {...props} />
     </View>
@@ -240,6 +245,15 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
+  },
+  // On iOS, keep host mounted in Yoga layout instead of display:'none' so keyboardWillShow never triggers parent layout thrash.
+  iosKeyboardHiddenWrapper: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    opacity: 0,
+    transform: [{ translateY: 160 }],
   },
   keyboardHiddenWrapper: {
     display: 'none',

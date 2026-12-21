@@ -56,13 +56,14 @@ export function CloudBottomSheet({
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const { colors, isDark, reduceMotion, reduceTransparency } = useTheme();
+  const isIos = Platform.OS === 'ios';
   const {
     scrollRef,
     handleScroll,
     keyboardVisible,
     keyboardHeight,
     scrollToTarget,
-  } = useKeyboardScrollController();
+  } = useKeyboardScrollController({ emitState: !isIos });
 
   const contextValue = useMemo<KeyboardAwareContextValue>(
     () => ({
@@ -71,6 +72,11 @@ export function CloudBottomSheet({
       scrollToTarget,
     }),
     [keyboardVisible, keyboardHeight, scrollToTarget]
+  );
+
+  const androidMaxHeight = Math.max(
+    200,
+    windowHeight - Math.max(insets.top, 16) - (keyboardVisible ? 20 : 24)
   );
 
   return (
@@ -85,49 +91,50 @@ export function CloudBottomSheet({
       <StatusBar style="auto" />
       <KeyboardAwareContext.Provider value={contextValue}>
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={[styles.sheetBackdrop, { backgroundColor: colors.sheetBackdrop }]}
+          behavior={isIos ? 'padding' : 'height'}
+          style={[styles.flex, { backgroundColor: colors.sheetBackdrop }]}
         >
-          <Pressable
-            accessible={false}
-            onPress={() => {
-              Keyboard.dismiss();
-              onClose();
-            }}
-            style={StyleSheet.absoluteFill}
-          />
-
-          <Animated.View
-            entering={
-              reduceMotion
-                ? undefined
-                : SlideInDown.springify().damping(20).stiffness(240).mass(0.8)
-            }
-            style={[
-              styles.sheetContainer,
-              {
-                maxHeight: Math.max(
-                  200,
-                  windowHeight -
-                    Math.max(insets.top, 16) -
-                    (Platform.OS === 'ios' && keyboardVisible ? keyboardHeight : 0) -
-                    (keyboardVisible ? 20 : 24)
-                ),
-                backgroundColor: reduceTransparency ? colors.glassFillOpaque : colors.bgElevated,
-                borderColor: colors.cardBorder,
-                paddingBottom: keyboardVisible ? 12 : Math.max(20, insets.bottom + 12),
-                paddingLeft: Math.max(20, insets.left + 12),
-                paddingRight: Math.max(20, insets.right + 12),
-              },
-            ]}
+          <View
+            pointerEvents="box-none"
+            style={[styles.sheetBackdrop, { paddingTop: Math.max(insets.top, 16) }]}
           >
-            {Platform.OS === 'ios' && !reduceTransparency ? (
-              <BlurView
-                intensity={42}
-                tint={isDark ? 'dark' : 'light'}
-                style={StyleSheet.absoluteFill}
-              />
-            ) : null}
+            <Pressable
+              accessible={false}
+              onPress={() => {
+                Keyboard.dismiss();
+                onClose();
+              }}
+              style={StyleSheet.absoluteFill}
+            />
+
+            <Animated.View
+              entering={
+                reduceMotion
+                  ? undefined
+                  : SlideInDown.springify().damping(20).stiffness(240).mass(0.8)
+              }
+              style={[
+                styles.sheetContainer,
+                {
+                  flexShrink: 1,
+                  maxHeight: isIos ? '100%' : androidMaxHeight,
+                  backgroundColor: reduceTransparency ? colors.glassFillOpaque : colors.bgElevated,
+                  borderColor: colors.cardBorder,
+                  paddingBottom: !isIos && keyboardVisible ? 12 : Math.max(20, insets.bottom + 12),
+                  paddingLeft: Math.max(20, insets.left + 12),
+                  paddingRight: Math.max(20, insets.right + 12),
+                },
+              ]}
+            >
+              {isIos && !reduceTransparency ? (
+                <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+                  <BlurView
+                    intensity={42}
+                    tint={isDark ? 'dark' : 'light'}
+                    style={StyleSheet.absoluteFill}
+                  />
+                </View>
+              ) : null}
 
             <View style={[styles.handleBar, { backgroundColor: colors.brandLavender }]} />
 
@@ -157,11 +164,11 @@ export function CloudBottomSheet({
               onScroll={handleScroll}
               scrollEventThrottle={16}
               keyboardShouldPersistTaps="handled"
-              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-              contentInsetAdjustmentBehavior="automatic"
+              keyboardDismissMode="on-drag"
+              contentInsetAdjustmentBehavior="never"
               automaticallyAdjustKeyboardInsets={false}
               showsVerticalScrollIndicator={false}
-              bounces={Platform.OS === 'ios'}
+              bounces={isIos}
               overScrollMode="never"
               nestedScrollEnabled
               contentContainerStyle={styles.sheetScroll}
@@ -169,6 +176,7 @@ export function CloudBottomSheet({
               {children}
             </ScrollView>
           </Animated.View>
+          </View>
         </KeyboardAvoidingView>
       </KeyboardAwareContext.Provider>
     </Modal>

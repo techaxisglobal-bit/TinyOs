@@ -54,11 +54,17 @@ import {
   normalizeRole,
 } from '@/lib/auth/rbac';
 import '@/lib/i18n';
-import '@/lib/notifications';
+import {
+  formatNotificationRelativeTime,
+  hasPromptedPushForUser,
+  registerForPushNotificationsAsync,
+} from '@/lib/notifications';
 import { mmkvPersister, queryClient } from '@/lib/queryClient';
 import { getStripeProviderComponent } from '@/lib/stripeNative';
+import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { useAppStore } from '@/stores/appStore';
 import { useAuthStore } from '@/stores/authStore';
+import { useToastStore } from '@/stores/toastStore';
 
 SplashScreen.preventAutoHideAsync().catch(() => { });
 
@@ -245,6 +251,8 @@ export function AuthRouteAndLinkGuard() {
   const consumePendingDeepLink = useAuthStore((s) => s.consumePendingDeepLink);
 
   const currentUserRoleRaw = useAppStore((s) => s.currentUser?.role ?? null);
+  const currentUserId = useAppStore((s) => s.currentUser?.id ?? null);
+  const currentUserOrgId = useAppStore((s) => s.currentUser?.centerId ?? s.currentUser?.organizationId ?? null);
   const hasCurrentUser = useAppStore((s) => Boolean(s.currentUser));
   const incomingUrl = Linking.useURL();
 
@@ -255,11 +263,16 @@ export function AuthRouteAndLinkGuard() {
 
   const lastRedirectKeyRef = useRef<string | null>(null);
   const lastHandledIncomingUrlRef = useRef<string | null>(null);
+  const lastHandledNotificationIdRef = useRef<string | null>(null);
   const redirectTimestampsRef = useRef<number[]>([]);
   const [loopHalted, setLoopHalted] = useState(false);
 
   useEffect(() => {
-    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+    const handleNotificationResponse = (response: Notifications.NotificationResponse | null) => {
+      if (!response) return;
+      const notifId = response.notification.request.identifier;
+      if (notifId && lastHandledNotificationIdRef.current === notifId) return;
+      if (notifId) lastHandledNotificationIdRef.current = notifId;
       const route = response.notification.request.content.data?.route;
       if (typeof route === 'string' && route.startsWith('/')) {
         const canonical = canonicalizeRoute(route);
@@ -274,9 +287,96 @@ export function AuthRouteAndLinkGuard() {
           }
         }
       }
-    });
+    };
+
+    const sub = Notifications.addNotificationResponseReceivedListener(handleNotificationResponse);
+    if (typeof Notifications.getLastNotificationResponseAsync === 'function') {
+      Notifications.getLastNotificationResponseAsync()
+        .then(handleNotificationResponse)
+        .catch(() => {});
+    }
     return () => sub.remove();
   }, [setPendingDeepLink]);
+
+  // Register push token automatically after authentication (prompt once per user; silently refresh if already granted).
+  useEffect(() => {
+    if (process.env.JEST_WORKER_ID || !currentUserId || authStatus !== 'authenticated') return;
+    if (Platform.OS === 'web') return;
+    const shouldPrompt = !hasPromptedPushForUser(currentUserId);
+    void registerForPushNotificationsAsync(currentUserId, currentUserOrgId, {
+      promptIfUndetermined: shouldPrompt,
+    });
+  }, [authStatus, currentUserId, currentUserOrgId]);
+
+  // Real-time in-app inbox sync + foreground toast for new notifications rows.
+  useEffect(() => {
+    if (
+      process.env.JEST_WORKER_ID ||
+      !isSupabaseConfigured ||
+      !currentUserId ||
+      authStatus !== 'authenticated' ||
+      typeof supabase.channel !== 'function'
+    ) {
+      return;
+    }
+
+    const channel = supabase
+      .channel(`tinyos-notifications-${currentUserId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'notifications',
+          filter: `user_id=eq.${currentUserId}`,
+        },
+        (payload) => {
+          const row = payload.new as {
+            id?: string;
+            title?: string;
+            body?: string;
+            type?: string | null;
+            data?: Record<string, unknown> | null;
+            payload?: Record<string, unknown> | null;
+            read_at?: string | null;
+            created_at?: string | null;
+          };
+          if (!row?.id || !row?.title) return;
+          const meta = (row.data ?? row.payload ?? {}) as Record<string, unknown>;
+          const rawCat = typeof meta.category === 'string' ? meta.category : '';
+          const category: 'achievement' | 'message' | 'reminder' | 'alert' =
+            rawCat === 'achievement' || rawCat === 'message' || rawCat === 'reminder' || rawCat === 'alert'
+              ? rawCat
+              : row.type === 'message'
+                ? 'message'
+                : row.type === 'incident' || row.type === 'announcement' || row.type === 'ratio_alert' || row.type === 'absence'
+                  ? 'alert'
+                  : 'reminder';
+          useAppStore.getState().appendLocalNotification({
+            id: row.id,
+            roleTarget: normalizedRole ?? 'all',
+            title: row.title,
+            body: row.body ?? '',
+            timeLabel: formatNotificationRelativeTime(row.created_at),
+            category,
+            unread: !row.read_at,
+            route: typeof meta.route === 'string' ? meta.route : undefined,
+          });
+          useToastStore.getState().show({
+            title: row.title,
+            message: row.body ?? undefined,
+            tone: category === 'alert' ? 'blush' : 'violet',
+          });
+        }
+      )
+      .subscribe();
+
+    return () => {
+      if (typeof supabase.removeChannel === 'function') {
+        void supabase.removeChannel(channel);
+      }
+    };
+  }, [authStatus, currentUserId, normalizedRole]);
 
   useEffect(() => {
     if (!incomingUrl || lastHandledIncomingUrlRef.current === incomingUrl) {

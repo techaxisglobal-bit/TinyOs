@@ -33,6 +33,8 @@ yarn-error.*
 # Local env files
 .env
 .env*.local
+google-services.json
+frontend/google-services.json
 
 # Build artifacts / APK binaries (exceed GitHub 100MB limit)
 *.apk

@@ -32,6 +32,9 @@ function resolveGoogleIosUrlScheme(basePlugins: NonNullable<ExpoConfig['plugins'
 export default ({ config }: ConfigContext): ExpoConfig => {
   const basePlugins = config.plugins ?? [];
   const googleIosUrlScheme = resolveGoogleIosUrlScheme(basePlugins);
+  const googleServicesFile =
+    process.env.GOOGLE_SERVICES_JSON?.trim() ||
+    (config.android?.googleServicesFile?.trim() || undefined);
   const filteredPlugins = basePlugins.filter((entry) => {
     const pluginName = Array.isArray(entry) ? entry[0] : entry;
     return pluginName !== '@react-native-google-signin/google-signin';
@@ -44,6 +47,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ios: {
       ...config.ios,
       usesAppleSignIn: true,
+    },
+    android: {
+      ...config.android,
+      ...(googleServicesFile ? { googleServicesFile } : {}),
     },
     plugins: [
       ...filteredPlugins,

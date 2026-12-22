@@ -23,6 +23,8 @@ import NotificationsCenterModal from '@/app/notifications';
 import { KeyboardAwareScreen } from '@/components/KeyboardAwareScreen';
 import { KeyboardFormView } from '@/components/KeyboardFormView';
 import { KeyboardModal } from '@/components/KeyboardModal';
+import { KeyboardScreen } from '@/components/KeyboardScreen';
+import { getSafeTopInset } from '@/design-system';
 import { ScreenShell } from '@/components/ScreenShell';
 import {
   CloudBottomSheet,
@@ -819,5 +821,55 @@ describe('Safe Area, Tab Bar Clearance, Alert Positioning, and Saplings Screen L
     expect(signUpView.getByTestId('admin-country-scroller').props.horizontal).toBe(true);
     expect(signUpView.getByTestId('admin-timezone-scroller').props.horizontal).toBe(true);
     await signUpView.unmount();
+  });
+
+  it('applies top notch/status-bar safe area on Android modalSheet screens and falls back to StatusBar.currentHeight when insets.top is 0', async () => {
+    const originalOS = RN.Platform.OS;
+    const originalHeight = RN.StatusBar.currentHeight;
+    try {
+      Object.defineProperty(RN.Platform, 'OS', { configurable: true, value: 'android' });
+      Object.defineProperty(RN.StatusBar, 'currentHeight', { configurable: true, value: 42 });
+
+      expect(getSafeTopInset(0)).toBe(42);
+      expect(getSafeTopInset(56)).toBe(56);
+
+      const androidModalView = await render(
+        <SafeAreaProvider
+          initialMetrics={{
+            frame: { x: 0, y: 0, width: 390, height: 844 },
+            insets: { top: 0, left: 0, right: 0, bottom: 24 },
+          }}
+        >
+          <KeyboardScreen modalSheet>
+            <Text>Profile & Settings</Text>
+          </KeyboardScreen>
+        </SafeAreaProvider>
+      );
+      const androidPadded = androidModalView.container.queryAll(
+        (n) => StyleSheet.flatten(n.props.style)?.paddingTop === 42
+      );
+      expect(androidPadded.length).toBeGreaterThanOrEqual(1);
+      await androidModalView.unmount();
+
+      Object.defineProperty(RN.Platform, 'OS', { configurable: true, value: 'ios' });
+      const iosModalView = await render(
+        <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
+          <KeyboardScreen modalSheet>
+            <Text>Profile & Settings</Text>
+          </KeyboardScreen>
+        </SafeAreaProvider>
+      );
+      const iosPadded = iosModalView.container.queryAll(
+        (n) => StyleSheet.flatten(n.props.style)?.paddingTop === INITIAL_METRICS.insets.top
+      );
+      expect(iosPadded.length).toBe(0);
+      await iosModalView.unmount();
+    } finally {
+      Object.defineProperty(RN.Platform, 'OS', { configurable: true, value: originalOS });
+      Object.defineProperty(RN.StatusBar, 'currentHeight', {
+        configurable: true,
+        value: originalHeight,
+      });
+    }
   });
 });

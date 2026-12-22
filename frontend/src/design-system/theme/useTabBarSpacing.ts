@@ -1,8 +1,17 @@
 import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
-import { PixelRatio, useWindowDimensions } from 'react-native';
+import { PixelRatio, Platform, StatusBar, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TabBarMetrics } from '../tokens';
+
+/**
+ * Returns the effective top safe-area inset across iOS and Android edge-to-edge screens/modals.
+ * Falls back to StatusBar.currentHeight on Android if safe-area insets briefly report 0.
+ */
+export function getSafeTopInset(insetsTop: number): number {
+  const androidStatusHeight = Platform.OS === 'android' ? (StatusBar.currentHeight ?? 0) : 0;
+  return Math.max(0, insetsTop, androidStatusHeight);
+}
 
 /**
  * Tracks whether the current screen is rendered inside a phone bottom-tab navigator
@@ -79,7 +88,7 @@ export function useTabBarSpacing(options?: {
       ? tabBarTotalHeight + extraSpacing
       : Math.max(insets.bottom, 16) + extraSpacing;
 
-    const topSafeInset = Math.max(0, insets.top);
+    const topSafeInset = getSafeTopInset(insets.top);
     const horizontalPad = width < 360 ? 14 : 18;
     const horizontalInsets = {
       paddingLeft: Math.max(horizontalPad, insets.left + 12),

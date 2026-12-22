@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   KeyboardAwareContext,
+  getSafeTopInset,
   useKeyboardScrollController,
   useTabBarSpacing,
   useTheme,
@@ -111,7 +112,10 @@ export function KeyboardScreen({
   );
 
   const horizontalPad = Math.max(16, insets.left + 8, insets.right + 8);
-  const topInset = applyTopSafeArea && !modalSheet ? Math.max(0, insets.top) : 0;
+  const safeTop = getSafeTopInset(insets.top);
+  // On iOS, presentation:'modal' renders a pageSheet below the status bar; on Android it is edge-to-edge full-screen.
+  const effectiveTopSafeArea = applyTopSafeArea && !(modalSheet && isIos);
+  const topInset = effectiveTopSafeArea ? safeTop : 0;
   const computedIosOffset =
     (headerHeight > 0 ? headerHeight : modalSheet ? Math.max(insets.top, 8) : 0) +
     keyboardVerticalOffset;
@@ -125,14 +129,7 @@ export function KeyboardScreen({
           ? scrollBottomPadding + extraBottomPadding
           : Math.max(insets.bottom, 16) + extraBottomPadding;
 
-  const resolvedTopPadding =
-    topPadding !== undefined
-      ? topPadding
-      : modalSheet
-        ? 12
-        : applyTopSafeArea
-          ? 12
-          : Math.max(12, insets.top);
+  const resolvedTopPadding = topPadding !== undefined ? topPadding : 12;
 
   const scrollContentStyle: StyleProp<ViewStyle> = [
     styles.scrollContent,

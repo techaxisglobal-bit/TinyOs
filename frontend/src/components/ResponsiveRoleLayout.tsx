@@ -11,6 +11,7 @@ import {
   Radii,
   TabBarPresenceContext,
   TinyOsLogoMark,
+  getSafeTopInset,
   useTheme,
 } from '@/design-system';
 import { filterNotificationsForUser } from '@/lib/auth/rbac';
@@ -66,7 +67,7 @@ export function ResponsiveRoleLayout({
             width: sidebarWidth,
             backgroundColor: colors.sidebarBg,
             borderRightColor: colors.divider,
-            paddingTop: Math.max(20, insets.top + 12),
+            paddingTop: Math.max(20, getSafeTopInset(insets.top) + 12),
             paddingBottom: Math.max(20, insets.bottom + 12),
           },
         ]}

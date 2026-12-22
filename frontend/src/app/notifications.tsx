@@ -12,6 +12,7 @@ import {
   FontFamilies,
   GlassButton,
   GlassCard,
+  getSafeTopInset,
   useTheme,
 } from '@/design-system';
 import { canonicalizeRoute, safeBack } from '@/lib/auth/navigation';
@@ -209,7 +210,7 @@ export default function NotificationsCenterModal() {
   );
 
   return (
-    <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: Math.max(0, insets.top) }]}>
+    <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: getSafeTopInset(insets.top) }]}>
       <StatusBar style="auto" />
       <FlatList<AppNotification>
         testID="notifications-list"

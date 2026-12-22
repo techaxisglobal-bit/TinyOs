@@ -7,7 +7,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { FontFamilies, GlassCard, useTheme } from '@/design-system';
+import { FontFamilies, GlassCard, getSafeTopInset, useTheme } from '@/design-system';
 import { safeBack } from '@/lib/auth/navigation';
 import { canAccessActivityLog } from '@/lib/auth/rbac';
 import { TINYOS_IMAGE_BLURHASH, TINYOS_IMAGE_TRANSITION_MS } from '@/lib/imageConfig';
@@ -29,7 +29,7 @@ export default function MediaViewerModal() {
         styles.backdrop,
         {
           backgroundColor: colors.mediaBackdrop,
-          paddingTop: insets.top + 12,
+          paddingTop: getSafeTopInset(insets.top) + 12,
           paddingLeft: Math.max(18, insets.left),
           paddingRight: Math.max(18, insets.right),
         },

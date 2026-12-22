@@ -14,6 +14,7 @@ import {
   FontFamilies,
   GlassButton,
   GlassCard,
+  getSafeTopInset,
   useTheme,
 } from '@/design-system';
 import { safeBack } from '@/lib/auth/navigation';
@@ -64,7 +65,7 @@ export default function InteractiveActivityScreen() {
   };
 
   return (
-    <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: Math.max(0, insets.top) }]}>
+    <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: getSafeTopInset(insets.top) }]}>
       <StatusBar style="auto" />
       <ConfettiOverlay active={completed} />
 

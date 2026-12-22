@@ -16,6 +16,7 @@ import Animated, {
 import { haptics } from '@/lib/haptics';
 import type { Payment } from '@/lib/types/domain';
 
+import { getSafeTopInset } from '../theme/useTabBarSpacing';
 import { useTheme } from '../theme/useTheme';
 import { FontFamilies } from '../tokens';
 import { GlassButton } from './GlassButton';
@@ -82,7 +83,7 @@ export function PaymentRipple({ payment, invoiceNumber, onClose }: PaymentRipple
           styles.backdrop,
           {
             backgroundColor: colors.backdrop,
-            paddingTop: Math.max(24, insets.top),
+            paddingTop: Math.max(24, getSafeTopInset(insets.top)),
             paddingBottom: Math.max(24, insets.bottom),
             paddingLeft: Math.max(24, insets.left),
             paddingRight: Math.max(24, insets.right),

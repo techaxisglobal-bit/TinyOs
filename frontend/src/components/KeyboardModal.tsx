@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   GlassCard,
   KeyboardAwareContext,
+  getSafeTopInset,
   useKeyboardScrollController,
   useTheme,
   type KeyboardAwareContextValue,
@@ -63,12 +64,13 @@ export function KeyboardModal({
     [keyboardVisible, keyboardHeight, scrollToTarget]
   );
 
+  const safeTop = getSafeTopInset(insets.top);
   // On iOS, KeyboardAvoidingView("padding") is the sole container resizer; keeping maxHeight static ('100%')
   // prevents React state re-renders from fighting UIKit's keyboard animation. Android keeps its dynamic bound.
   const androidAvailableHeight = Math.max(
     200,
     windowHeight -
-      Math.max(insets.top, 16) -
+      Math.max(safeTop, 16) -
       (keyboardVisible ? 20 : Math.max(insets.bottom, 16) + 24)
   );
 
@@ -92,7 +94,7 @@ export function KeyboardModal({
             style={[
               styles.backdrop,
               {
-                paddingTop: Math.max(16, insets.top + 8),
+                paddingTop: Math.max(16, safeTop + 8),
                 paddingBottom: !isIos && keyboardVisible ? 10 : Math.max(16, insets.bottom + 8),
                 paddingLeft: Math.max(16, insets.left + 12),
                 paddingRight: Math.max(16, insets.right + 12),

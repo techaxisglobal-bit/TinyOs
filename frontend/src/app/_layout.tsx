@@ -39,6 +39,7 @@ import {
   LightColors,
   TinyOsLogoMark,
   ToastHost,
+  getSafeTopInset,
   useTheme,
 } from '@/design-system';
 import { parseTinyOsUrl } from '@/lib/auth/deepLinks';
@@ -133,7 +134,7 @@ function BiometricLockOverlay() {
         styles.lockOverlay,
         {
           backgroundColor: colors.background,
-          paddingTop: Math.max(24, insets.top + 16),
+          paddingTop: Math.max(24, getSafeTopInset(insets.top) + 16),
           paddingBottom: Math.max(24, insets.bottom + 16),
           paddingLeft: Math.max(24, insets.left + 16),
           paddingRight: Math.max(24, insets.right + 16),
@@ -193,7 +194,7 @@ function AnimatedSplashOverlay({ onDone }: { onDone: () => void }) {
         styles.splashOverlay,
         {
           backgroundColor: colors.background,
-          paddingTop: insets.top,
+          paddingTop: getSafeTopInset(insets.top),
           paddingBottom: insets.bottom,
           paddingLeft: insets.left,
           paddingRight: insets.right,

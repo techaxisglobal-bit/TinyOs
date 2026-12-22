@@ -33,6 +33,7 @@ import {
   type KeyboardAwareContextValue,
 } from '../theme/KeyboardAwareContext';
 import { useTheme } from '../theme/useTheme';
+import { getSafeTopInset } from '../theme/useTabBarSpacing';
 import { FontFamilies, Radii, Shadows } from '../tokens';
 
 export interface CloudBottomSheetProps {
@@ -74,9 +75,10 @@ export function CloudBottomSheet({
     [keyboardVisible, keyboardHeight, scrollToTarget]
   );
 
+  const safeTop = getSafeTopInset(insets.top);
   const androidMaxHeight = Math.max(
     200,
-    windowHeight - Math.max(insets.top, 16) - (keyboardVisible ? 20 : 24)
+    windowHeight - Math.max(safeTop, 16) - (keyboardVisible ? 20 : 24)
   );
 
   return (
@@ -96,7 +98,7 @@ export function CloudBottomSheet({
         >
           <View
             pointerEvents="box-none"
-            style={[styles.sheetBackdrop, { paddingTop: Math.max(insets.top, 16) }]}
+            style={[styles.sheetBackdrop, { paddingTop: Math.max(safeTop, 16) }]}
           >
             <Pressable
               accessible={false}
@@ -287,7 +289,7 @@ export function ToastHost() {
       style={[
         styles.toastWrap,
         {
-          top: insets.top + 12,
+          top: getSafeTopInset(insets.top) + 12,
           left: Math.max(16, insets.left + 12),
           right: Math.max(16, insets.right + 12),
         },

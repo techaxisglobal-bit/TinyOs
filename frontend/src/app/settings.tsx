@@ -193,7 +193,6 @@ export default function SettingsModal() {
   return (
     <KeyboardScreen
       modalSheet
-      applyTopSafeArea={false}
       maxWidth={720}
       extraBottomPadding={28}
       innerStyle={styles.innerColumn}

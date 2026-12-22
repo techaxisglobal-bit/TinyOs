@@ -35,6 +35,7 @@ import {
   GlassButton,
   GlassCard,
   Radii,
+  getSafeTopInset,
   useTheme,
 } from '@/design-system';
 import { resolveSafeHome, safeBack } from '@/lib/auth/navigation';
@@ -290,7 +291,7 @@ export default function ChildProfileModal() {
                 : 'This child profile is outside your account permissions.';
 
     return (
-      <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: Math.max(0, insets.top) }]}>
+      <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: getSafeTopInset(insets.top) }]}>
         <StatusBar style="auto" />
         <ScrollView
           style={[styles.flex, { backgroundColor: colors.background }]}
@@ -391,7 +392,7 @@ export default function ChildProfileModal() {
   const approxAge = Math.max(1, 2026 - birthYear);
 
   return (
-    <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: Math.max(0, insets.top) }]}>
+    <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: getSafeTopInset(insets.top) }]}>
       <StatusBar style="auto" />
       <KeyboardScreen
         modalSheet

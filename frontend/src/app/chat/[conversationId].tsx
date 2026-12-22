@@ -21,6 +21,7 @@ import {
   FontFamilies,
   GlassButton,
   Radii,
+  getSafeTopInset,
   useKeyboardAware,
   useTheme,
 } from '@/design-system';
@@ -157,7 +158,7 @@ function ChatThreadContent({
           styles.header,
           {
             backgroundColor: colors.background,
-            paddingTop: insets.top + 8,
+            paddingTop: getSafeTopInset(insets.top) + 8,
             paddingLeft: Math.max(16, insets.left + 8),
             paddingRight: Math.max(16, insets.right + 8),
           },
@@ -301,7 +302,7 @@ export default function ChatThreadScreen() {
           styles.flex,
           {
             backgroundColor: colors.background,
-            paddingTop: insets.top + 16,
+            paddingTop: getSafeTopInset(insets.top) + 16,
             paddingBottom: insets.bottom + 24,
             paddingLeft: Math.max(20, insets.left + 12),
             paddingRight: Math.max(20, insets.right + 12),

@@ -127,18 +127,31 @@ describe('Layout, Input, and Keyboard Fixes', () => {
     expect(foundDismissPressable).toBe(false);
   });
 
-  it('renders KeyboardModal with portrait & landscape orientation support and handled ScrollView taps', async () => {
+  it('keeps keyboard modals aligned with all supported iOS orientations and handled ScrollView taps', async () => {
     const { container } = await render(
       <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
-        <KeyboardModal visible onClose={jest.fn()}>
-          <GlassInput testID="modal-field" label="Note" />
-        </KeyboardModal>
+        <>
+          <KeyboardModal visible onClose={jest.fn()}>
+            <GlassInput testID="modal-field" label="Note" />
+          </KeyboardModal>
+          <CloudBottomSheet visible onClose={jest.fn()} title="Note">
+            <GlassInput testID="sheet-field" label="Note" />
+          </CloudBottomSheet>
+        </>
       </SafeAreaProvider>
     );
 
     const modals = container.queryAll((node) => Array.isArray(node.props.supportedOrientations));
-    expect(modals.length).toBeGreaterThanOrEqual(1);
-    expect(modals[0]?.props.supportedOrientations).toEqual(['portrait', 'landscape']);
+    expect(modals).toHaveLength(2);
+    const expectedOrientations = [
+      'portrait',
+      'portrait-upside-down',
+      'landscape',
+    ];
+    expect(modals.map((modal) => modal.props.supportedOrientations)).toEqual([
+      expectedOrientations,
+      expectedOrientations,
+    ]);
 
     const scrollViews = container.queryAll(
       (node) => node.props.keyboardShouldPersistTaps === 'handled'

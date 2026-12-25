@@ -87,7 +87,7 @@ export function CloudBottomSheet({
       transparent
       animationType="fade"
       statusBarTranslucent
-      supportedOrientations={['portrait', 'landscape']}
+      supportedOrientations={['portrait', 'portrait-upside-down', 'landscape']}
       onRequestClose={onClose}
     >
       <StatusBar style="auto" />

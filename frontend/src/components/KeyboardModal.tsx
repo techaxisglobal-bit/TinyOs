@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import React, { useMemo } from 'react';
+import React, { useMemo, type RefObject } from 'react';
 import {
   Keyboard,
   KeyboardAvoidingView,
@@ -23,6 +23,7 @@ import {
   useTheme,
   type KeyboardAwareContextValue,
 } from '@/design-system';
+import type { FocusableInputHandle } from '@/lib/focus';
 
 export interface KeyboardModalProps {
   visible: boolean;
@@ -30,6 +31,7 @@ export interface KeyboardModalProps {
   children: React.ReactNode;
   maxWidth?: number;
   cardStyle?: StyleProp<ViewStyle>;
+  initialFocusRef?: RefObject<FocusableInputHandle | null>;
 }
 
 /**
@@ -42,6 +44,7 @@ export function KeyboardModal({
   children,
   maxWidth = 440,
   cardStyle,
+  initialFocusRef,
 }: KeyboardModalProps) {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
@@ -81,6 +84,9 @@ export function KeyboardModal({
       animationType="fade"
       statusBarTranslucent
       supportedOrientations={['portrait', 'portrait-upside-down', 'landscape']}
+      onShow={() => {
+        if (isIos) initialFocusRef?.current?.focus();
+      }}
       onRequestClose={onClose}
     >
       <StatusBar style="auto" />

@@ -251,9 +251,14 @@ describe('iOS Systematic Keyboard Fixes', () => {
   it('uses stable single-owner resizing on KeyboardModal and hides PebbleTabBar without Yoga display:none thrash on iOS', async () => {
     Object.defineProperty(RN.Platform, 'OS', { configurable: true, value: 'ios' });
 
+    const initialFocus = jest.fn();
     const modalView = await render(
       <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
-        <KeyboardModal visible onClose={jest.fn()}>
+        <KeyboardModal
+          visible
+          onClose={jest.fn()}
+          initialFocusRef={{ current: { focus: initialFocus } }}
+        >
           <FormInput preset="text" testID="km-input" label="Field" value="" onChangeText={jest.fn()} />
         </KeyboardModal>
       </SafeAreaProvider>
@@ -270,6 +275,13 @@ describe('iOS Systematic Keyboard Fixes', () => {
     expect(modalScrollers[0]?.props.contentInsetAdjustmentBehavior).toBe('never');
     expect(modalScrollers[0]?.props.keyboardDismissMode).toBe('on-drag');
     expect(modalScrollers[0]?.props.automaticallyAdjustKeyboardInsets).toBe(false);
+
+    const focusModal = modalView.container.queryAll(
+      (n) => typeof n.props.onShow === 'function' && Array.isArray(n.props.supportedOrientations)
+    )[0];
+    expect(focusModal).toBeTruthy();
+    await act(async () => focusModal?.props.onShow());
+    expect(initialFocus).toHaveBeenCalledTimes(1);
 
     const keyboardEmitter = (
       Keyboard as unknown as {

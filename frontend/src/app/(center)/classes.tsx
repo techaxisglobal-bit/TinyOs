@@ -267,6 +267,7 @@ export default function OwnerClassesAndCurriculumScreen() {
           {/* New Class Modal */}
           <KeyboardModal
             visible={roomOpen}
+            initialFocusRef={roomNameRef}
             onClose={() => {
               setRoomNameError(null);
               setRoomOpen(false);
@@ -307,6 +308,7 @@ export default function OwnerClassesAndCurriculumScreen() {
           {/* New Curriculum Activity Modal */}
           <KeyboardModal
             visible={actOpen}
+            initialFocusRef={actTitleRef}
             onClose={() => {
               setActTitleError(null);
               setActOpen(false);

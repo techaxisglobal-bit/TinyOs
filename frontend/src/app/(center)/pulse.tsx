@@ -272,6 +272,7 @@ export default function OwnerOverviewScreen() {
       overlayChildren={
         <KeyboardModal
           visible={alertOpen}
+          initialFocusRef={alertTitleRef}
           onClose={() => {
             setAlertTitleError(null);
             setAlertOpen(false);

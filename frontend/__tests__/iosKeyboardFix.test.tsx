@@ -108,7 +108,7 @@ describe('iOS Systematic Keyboard Fixes', () => {
     await stickyView.unmount();
   });
 
-  it('uses native automaticallyAdjustKeyboardInsets on iOS list shells and single-owner KeyboardAvoidingView on bottom sheets', async () => {
+  it('uses native iOS keyboard insets for list shells and keyboard modals', async () => {
     Object.defineProperty(RN.Platform, 'OS', { configurable: true, value: 'ios' });
 
     const listView = await render(
@@ -144,6 +144,15 @@ describe('iOS Systematic Keyboard Fixes', () => {
     expect(sectionList.props.keyboardDismissMode).toBe('on-drag');
     await sectionView.unmount();
 
+    const sheetAvoiderEnabled: boolean[] = [];
+    const sheetAvoiderRender = RN.KeyboardAvoidingView.prototype.render;
+    const sheetAvoiderSpy = jest
+      .spyOn(RN.KeyboardAvoidingView.prototype, 'render')
+      .mockImplementation(function (this: RN.KeyboardAvoidingView) {
+        sheetAvoiderEnabled.push(Boolean(this.props.enabled));
+        return sheetAvoiderRender.call(this);
+      });
+
     const sheetView = await render(
       <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
         <CloudBottomSheet visible onClose={jest.fn()} title="Sheet">
@@ -155,9 +164,11 @@ describe('iOS Systematic Keyboard Fixes', () => {
       (node) => node.props.keyboardShouldPersistTaps === 'handled'
     );
     expect(sheetScrollers.length).toBeGreaterThanOrEqual(1);
-    expect(sheetScrollers[0]?.props.automaticallyAdjustKeyboardInsets).toBe(false);
+    expect(sheetScrollers[0]?.props.automaticallyAdjustKeyboardInsets).toBe(true);
     expect(sheetScrollers[0]?.props.contentInsetAdjustmentBehavior).toBe('never');
     expect(sheetScrollers[0]?.props.keyboardDismissMode).toBe('on-drag');
+    expect(sheetAvoiderEnabled[0]).toBe(false);
+    sheetAvoiderSpy.mockRestore();
     await sheetView.unmount();
   });
 
@@ -248,10 +259,18 @@ describe('iOS Systematic Keyboard Fixes', () => {
     await settingsView.unmount();
   });
 
-  it('uses stable single-owner resizing on KeyboardModal and hides PebbleTabBar without Yoga display:none thrash on iOS', async () => {
+  it('uses native iOS scroll insets for KeyboardModal and hides PebbleTabBar without Yoga display:none thrash', async () => {
     Object.defineProperty(RN.Platform, 'OS', { configurable: true, value: 'ios' });
 
     const initialFocus = jest.fn();
+    const modalAvoiderEnabled: boolean[] = [];
+    const modalAvoiderRender = RN.KeyboardAvoidingView.prototype.render;
+    const modalAvoiderSpy = jest
+      .spyOn(RN.KeyboardAvoidingView.prototype, 'render')
+      .mockImplementation(function (this: RN.KeyboardAvoidingView) {
+        modalAvoiderEnabled.push(Boolean(this.props.enabled));
+        return modalAvoiderRender.call(this);
+      });
     const modalView = await render(
       <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
         <KeyboardModal
@@ -274,7 +293,7 @@ describe('iOS Systematic Keyboard Fixes', () => {
     );
     expect(modalScrollers[0]?.props.contentInsetAdjustmentBehavior).toBe('never');
     expect(modalScrollers[0]?.props.keyboardDismissMode).toBe('on-drag');
-    expect(modalScrollers[0]?.props.automaticallyAdjustKeyboardInsets).toBe(false);
+    expect(modalScrollers[0]?.props.automaticallyAdjustKeyboardInsets).toBe(true);
 
     const focusModal = modalView.container.queryAll(
       (n) => typeof n.props.onShow === 'function' && Array.isArray(n.props.supportedOrientations)
@@ -282,6 +301,8 @@ describe('iOS Systematic Keyboard Fixes', () => {
     expect(focusModal).toBeTruthy();
     await act(async () => focusModal?.props.onShow());
     expect(initialFocus).toHaveBeenCalledTimes(1);
+    expect(modalAvoiderEnabled[0]).toBe(false);
+    modalAvoiderSpy.mockRestore();
 
     const keyboardEmitter = (
       Keyboard as unknown as {

@@ -56,20 +56,20 @@ export function KeyboardModal({
     keyboardVisible,
     keyboardHeight,
     scrollToTarget,
-  } = useKeyboardScrollController({ emitState: !isIos });
+  } = useKeyboardScrollController({ disabled: isIos, emitState: !isIos });
 
   const contextValue = useMemo<KeyboardAwareContextValue>(
     () => ({
       keyboardVisible,
       keyboardHeight,
       scrollToTarget,
+      useNativeKeyboardInsets: isIos,
     }),
-    [keyboardVisible, keyboardHeight, scrollToTarget]
+    [isIos, keyboardVisible, keyboardHeight, scrollToTarget]
   );
 
   const safeTop = getSafeTopInset(insets.top);
-  // On iOS, KeyboardAvoidingView("padding") is the sole container resizer; keeping maxHeight static ('100%')
-  // prevents React state re-renders from fighting UIKit's keyboard animation. Android keeps its dynamic bound.
+  // iOS uses native ScrollView keyboard insets; Android keeps a stable modal height while resizing its content.
   const androidAvailableHeight = Math.max(
     200,
     windowHeight -
@@ -92,6 +92,7 @@ export function KeyboardModal({
       <StatusBar style="auto" />
       <KeyboardAwareContext.Provider value={contextValue}>
         <KeyboardAvoidingView
+          enabled={!isIos}
           behavior={isIos ? 'padding' : 'height'}
           style={[styles.flex, { backgroundColor: colors.backdrop }]}
         >
@@ -135,7 +136,7 @@ export function KeyboardModal({
                 keyboardShouldPersistTaps="handled"
                 keyboardDismissMode="on-drag"
                 contentInsetAdjustmentBehavior="never"
-                automaticallyAdjustKeyboardInsets={false}
+                automaticallyAdjustKeyboardInsets={isIos}
                 showsVerticalScrollIndicator={false}
                 bounces={isIos}
                 overScrollMode="never"

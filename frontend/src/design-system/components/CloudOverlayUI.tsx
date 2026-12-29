@@ -45,7 +45,7 @@ export interface CloudBottomSheetProps {
 }
 
 /**
- * Spring-eased glassmorphic bottom sheet supporting portrait & landscape and keyboard scrolling.
+ * Spring-eased glassmorphic bottom sheet supporting portrait & landscape and native iOS keyboard insets.
  */
 export function CloudBottomSheet({
   visible,
@@ -64,15 +64,16 @@ export function CloudBottomSheet({
     keyboardVisible,
     keyboardHeight,
     scrollToTarget,
-  } = useKeyboardScrollController({ emitState: !isIos });
+  } = useKeyboardScrollController({ disabled: isIos, emitState: !isIos });
 
   const contextValue = useMemo<KeyboardAwareContextValue>(
     () => ({
       keyboardVisible,
       keyboardHeight,
       scrollToTarget,
+      useNativeKeyboardInsets: isIos,
     }),
-    [keyboardVisible, keyboardHeight, scrollToTarget]
+    [isIos, keyboardVisible, keyboardHeight, scrollToTarget]
   );
 
   const safeTop = getSafeTopInset(insets.top);
@@ -93,6 +94,7 @@ export function CloudBottomSheet({
       <StatusBar style="auto" />
       <KeyboardAwareContext.Provider value={contextValue}>
         <KeyboardAvoidingView
+          enabled={!isIos}
           behavior={isIos ? 'padding' : 'height'}
           style={[styles.flex, { backgroundColor: colors.sheetBackdrop }]}
         >
@@ -168,7 +170,7 @@ export function CloudBottomSheet({
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
               contentInsetAdjustmentBehavior="never"
-              automaticallyAdjustKeyboardInsets={false}
+              automaticallyAdjustKeyboardInsets={isIos}
               showsVerticalScrollIndicator={false}
               bounces={isIos}
               overScrollMode="never"
